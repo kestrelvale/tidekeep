@@ -6,11 +6,14 @@
 //! 所以这个通道的全部网络活动都走 `POST /fetch`，本地不拼签名、不拼 Cookie。
 
 use anyhow::{anyhow, bail, Context, Result};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use studio_core::{now_secs, Channel, Platform, Room, RoomState, StreamSource};
 
 /// 直播站与主站的签名入口不一样，按域切换页面：跨域 fetch 会被浏览器拦。
 const LIVE_ORIGIN: &str = "https://live.douyin.com";
+/// 作品/用户接口在主站。
+const WWW_ORIGIN: &str = "https://www.douyin.com";
 
 /// 签名宿主的 HTTP 客户端。宿主负责页面，这里只管说话。
 pub struct SignerClient {
@@ -268,7 +271,217 @@ mod tests {
     }
 
     #[test]
+    fn sec_uid_from_home_url() {
+        let s = DouyinChannel::sec_uid("https://www.douyin.com/user/MS4wLjABAAAAabc-123_x?from_tab=post");
+        assert_eq!(s.unwrap(), "MS4wLjABAAAAabc-123_x");
+    }
+
+    #[test]
+    fn sec_uid_accepts_bare_id_and_rejects_garbage() {
+        assert_eq!(DouyinChannel::sec_uid("MS4wLjABAAAAzzz").unwrap(), "MS4wLjABAAAAzzz");
+        assert!(DouyinChannel::sec_uid("https://live.douyin.com/884584565170").is_err());
+        assert!(DouyinChannel::sec_uid("").is_err());
+    }
+
+    /// 一条真实 aweme 的结构（只留解析要用的字段）。抖音改字段时这条会先炸。
+    #[test]
+    fn parse_post_reads_core_fields() {
+        let item = serde_json::json!({
+            "aweme_id": "7689039509728960933",
+            "desc": "测试作品",
+            "create_time": 1790244019,
+            "duration": 15019,
+            "is_top": 1,
+            "statistics": {"digg_count": 443, "comment_count": 192, "share_count": 60, "collect_count": 102},
+            "video": {
+                "duration": 15019,
+                "play_addr": {"url_list": ["https://v26-webf.douyinvod.com/x.mp4", "https://b"]},
+                "cover": {"url_list": ["https://p3.douyinpic.com/c.jpg"]}
+            }
+        });
+        let p = parse_post(&item);
+        assert_eq!(p.aweme_id, "7689039509728960933");
+        assert_eq!(p.duration_ms, 15019);
+        assert_eq!(p.digg, 443);
+        assert_eq!(p.collect, 102);
+        assert!(p.is_top);
+        assert_eq!(p.play_url.as_deref(), Some("https://v26-webf.douyinvod.com/x.mp4"));
+        assert_eq!(p.cover.as_deref(), Some("https://p3.douyinpic.com/c.jpg"));
+    }
+
+    /// 图文作品没有 video.play_addr，不能 panic，也不能凭空造地址
+    #[test]
+    fn parse_post_survives_missing_fields() {
+        let p = parse_post(&serde_json::json!({"aweme_id": "1"}));
+        assert_eq!(p.aweme_id, "1");
+        assert_eq!(p.digg, 0);
+        assert!(p.play_url.is_none());
+        assert!(!p.is_top);
+    }
+
+    #[test]
     fn signer_client_trim() {
         assert_eq!(SignerClient::new("http://127.0.0.1:7806/").base, "http://127.0.0.1:7806");
+    }
+}
+
+// ───────────────────────── 内容爬取（作品列表 / 下载） ─────────────────────────
+//
+// 和直播不同：作品列表**不需要**签名参数一口气齐全，实测这句就够
+//   /aweme/v1/web/aweme/post/?sec_user_id=..&count=18&max_cursor=0
+//   &device_platform=webapp&aid=6383&channel=channel_pc_web
+// 少写 device_platform/aid/channel 会返 status_code=5（参数错）；
+// 多写 publish_video_strategy_type / locate_query 这类反而可能被 WAF 断连（fetch 报 Load failed）。
+
+/// 一条作品。字段只留运营决策真正会用的：时间、时长、互动量、下载地址。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Post {
+    pub aweme_id: String,
+    pub desc: String,
+    /// 发布时间（unix 秒）
+    pub create_time: i64,
+    /// 时长（毫秒）
+    pub duration_ms: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub play_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cover: Option<String>,
+    pub digg: u64,
+    pub comment: u64,
+    pub share: u64,
+    pub collect: u64,
+    /// 置顶作品
+    pub is_top: bool,
+}
+
+impl DouyinChannel {
+    /// 主页 URL 或裸 sec_uid → sec_uid。
+    pub fn sec_uid(input: &str) -> Result<String> {
+        let s = input.trim();
+        let id = s
+            .split("/user/")
+            .nth(1)
+            .unwrap_or(s)
+            .split(['?', '#', '/'])
+            .next()
+            .unwrap_or("")
+            .trim();
+        if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+            bail!("不是抖音主页链接或 sec_uid：{input}");
+        }
+        Ok(id.to_string())
+    }
+
+    /// 拉一个主播的作品列表。`limit` 是上限，翻页到够为止（每页 18 条）。
+    pub fn posts_from_sec(&self, sec_uid: &str, limit: usize) -> Result<Vec<Post>> {
+        self.signer.ensure_origin(WWW_ORIGIN)?;
+        let mut out: Vec<Post> = Vec::new();
+        let mut cursor: i64 = 0;
+        loop {
+            let url = format!(
+                "https://www.douyin.com/aweme/v1/web/aweme/post/?sec_user_id={sec_uid}\
+                 &count=18&max_cursor={cursor}&device_platform=webapp&aid=6383&channel=channel_pc_web"
+            );
+            let v = self.signer.fetch_json(&url)?;
+            let code = v.get("status_code").and_then(|x| x.as_i64()).unwrap_or(-1);
+            if code != 0 {
+                bail!(
+                    "作品列表返回 status_code={code}：{}",
+                    v.get("status_msg").and_then(|x| x.as_str()).unwrap_or("")
+                );
+            }
+            let list = v.get("aweme_list").and_then(|x| x.as_array()).cloned().unwrap_or_default();
+            let before = out.len();
+            for item in &list {
+                out.push(parse_post(item));
+            }
+            let has_more = v.get("has_more").and_then(|x| x.as_i64()).unwrap_or(0) == 1;
+            let next = v.get("max_cursor").and_then(|x| x.as_i64()).unwrap_or(0);
+            // 页面返回空页或游标不动 = 到底了，别再问
+            if !has_more || out.len() == before || next == cursor || out.len() >= limit {
+                break;
+            }
+            cursor = next;
+            // 同一账号连翻太快会被限，一页歇一下
+            std::thread::sleep(std::time::Duration::from_millis(800));
+        }
+        out.truncate(limit);
+        Ok(out)
+    }
+
+    pub fn posts(&self, input: &str, limit: usize) -> Result<Vec<Post>> {
+        let sec = Self::sec_uid(input)?;
+        self.posts_from_sec(&sec, limit)
+    }
+
+    /// 下载一条作品到 `<dir>/<aweme_id>.mp4`。已存在就跳过（幂等）。
+    pub fn download(&self, post: &Post, dir: &std::path::Path) -> Result<std::path::PathBuf> {
+        let url = post
+            .play_url
+            .as_deref()
+            .ok_or_else(|| anyhow!("作品 {} 没有播放地址（可能是图文）", post.aweme_id))?;
+        std::fs::create_dir_all(dir)?;
+        let target = dir.join(format!("{}.mp4", post.aweme_id));
+        if target.is_file() && std::fs::metadata(&target).map(|m| m.len() > 0).unwrap_or(false) {
+            return Ok(target);
+        }
+
+        // douyinvod 的 CDN 只认 UA/Referer，不认 cookie——所以这一步不必走签名宿主
+        let resp = ureq::get(url)
+            .set("User-Agent", UA_MOBILE_WEB)
+            .set("Referer", "https://www.douyin.com/")
+            .timeout(std::time::Duration::from_secs(180))
+            .call()
+            .with_context(|| format!("下载失败 {}", post.aweme_id))?;
+        let mut reader = resp.into_reader();
+        let mut file = std::fs::File::create(&target)?;
+        let n = std::io::copy(&mut reader, &mut file)?;
+        if n == 0 {
+            let _ = std::fs::remove_file(&target);
+            bail!("下载到 0 字节：{}", post.aweme_id);
+        }
+        Ok(target)
+    }
+}
+
+const UA_MOBILE_WEB: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) \
+     AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15";
+
+/// 一条 aweme 原始 JSON → Post。缺字段一律降级成默认值，不让一条脏数据炸掉整页。
+fn parse_post(item: &Value) -> Post {
+    let video = item.get("video").cloned().unwrap_or(Value::Null);
+    let stat = item.get("statistics").cloned().unwrap_or(Value::Null);
+    let pick = |v: &Value, k: &str| v.get(k).and_then(|x| x.as_u64()).unwrap_or(0);
+
+    let duration_ms = item
+        .get("duration")
+        .and_then(|x| x.as_u64())
+        .or_else(|| video.get("duration").and_then(|x| x.as_u64()))
+        .unwrap_or(0);
+
+    let first_url = |v: &&Value| -> Option<String> {
+        v.get("url_list")
+            .and_then(|u| u.as_array())
+            .and_then(|a| a.first())
+            .and_then(|x| x.as_str())
+            .map(str::to_string)
+    };
+
+    Post {
+        aweme_id: item
+            .get("aweme_id")
+            .and_then(|x| x.as_str())
+            .unwrap_or_default()
+            .to_string(),
+        desc: item.get("desc").and_then(|x| x.as_str()).unwrap_or_default().to_string(),
+        create_time: item.get("create_time").and_then(|x| x.as_i64()).unwrap_or(0),
+        duration_ms,
+        play_url: video.get("play_addr").and_then(|p| first_url(&p)),
+        cover: video.get("cover").and_then(|c| first_url(&c)),
+        digg: pick(&stat, "digg_count"),
+        comment: pick(&stat, "comment_count"),
+        share: pick(&stat, "share_count"),
+        collect: pick(&stat, "collect_count"),
+        is_top: item.get("is_top").and_then(|x| x.as_i64()).unwrap_or(0) == 1,
     }
 }

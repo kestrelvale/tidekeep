@@ -8,7 +8,9 @@
     "sign",
     "eval",
     "fetch",
-    "cookies"
+    "cookies",
+    "navigate",
+    "net"
   ],
   "source": "自研；WKWebView + JavaScriptCore 跑目标平台自己的 JS"
 }

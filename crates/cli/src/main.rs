@@ -41,19 +41,27 @@ fn main() -> anyhow::Result<()> {
         return mod_list(&args.get(1).cloned().unwrap_or_default());
     }
 
+    if cmd == "douyin" {
+        return douyin_cmd(&args);
+    }
+
     let url = args.get(1).ok_or_else(|| anyhow!("缺少直播间 URL\n{USAGE}"))?;
 
     // 抖音通道自己不发请求，靠签名宿主在页面里发（风控只认浏览器里的身份）
-    if cmd == "douyin" || url.contains("douyin.com") {
-        let base = opt(&args, "--signer")
-            .or_else(|| std::env::var("STUDIO_SIGNER").ok())
-            .unwrap_or_else(|| "http://127.0.0.1:7790".into());
-        let ch = DouyinChannel::new(base.clone());
+    if url.contains("douyin.com") {
+        let ch = DouyinChannel::new(signer_base(&args));
+        if cmd == "watch" {
+            let room = ch.resolve(url)?;
+            let root = opt(&args, "--root").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("sessions"));
+            let interval: u64 = opt(&args, "--interval").and_then(|s| s.parse().ok()).unwrap_or(60);
+            let record = !args.iter().any(|a| a == "--no-record");
+            return watch(&ch, &room, &root, interval, record);
+        }
         let room = ch.resolve(url)?;
         let state = ch.probe(&room)?;
         let stream = ch.stream(&room).ok().flatten();
         println!("{}", serde_json::to_string_pretty(&serde_json::json!({
-            "signer": base, "room": room, "state": state,
+            "signer": signer_base(&args), "room": room, "state": state,
             "stream": stream.map(|s| s.url),
         }))?);
         return Ok(());
@@ -80,6 +88,65 @@ fn main() -> anyhow::Result<()> {
     Ok(())
 }
 
+fn signer_base(args: &[String]) -> String {
+    opt(args, "--signer")
+        .or_else(|| std::env::var("STUDIO_SIGNER").ok())
+        .unwrap_or_else(|| "http://127.0.0.1:7790".into())
+}
+
+/// `studio douyin <url>`（一次性查状态）/ `posts`（作品列表+下载）/ `watch`（哨兵）
+fn douyin_cmd(args: &[String]) -> anyhow::Result<()> {
+    let base = signer_base(args);
+    let ch = DouyinChannel::new(base.clone());
+    let sub = args.get(1).map(String::as_str).unwrap_or("");
+
+    if sub == "posts" {
+        let target = args.get(2).ok_or_else(|| anyhow!("用法: studio douyin posts <主页URL|sec_uid> [--limit N] [--download DIR]"))?;
+        let limit: usize = opt(args, "--limit").and_then(|s| s.parse().ok()).unwrap_or(50);
+        let posts = ch.posts(target, limit)?;
+        println!("{}", serde_json::to_string_pretty(&posts)?);
+
+        if let Some(dir) = opt(args, "--download") {
+            let dir = PathBuf::from(dir);
+            let mut ok = 0;
+            for p in &posts {
+                match ch.download(p, &dir) {
+                    Ok(path) => {
+                        ok += 1;
+                        println!("下载 {} → {}", p.aweme_id, path.display());
+                    }
+                    // 图文作品没有播放地址，跳过不算失败
+                    Err(e) => eprintln!("跳过 {}: {e}", p.aweme_id),
+                }
+            }
+            eprintln!("下载完成：{ok}/{} 条 → {}", posts.len(), dir.display());
+        }
+        return Ok(());
+    }
+
+    let target = if sub == "watch" {
+        args.get(2).ok_or_else(|| anyhow!("用法: studio douyin watch <直播间URL>"))?
+    } else {
+        sub
+    };
+    let room = ch.resolve(target)?;
+
+    if sub == "watch" {
+        let root = opt(args, "--root").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("sessions"));
+        let interval: u64 = opt(args, "--interval").and_then(|s| s.parse().ok()).unwrap_or(60);
+        let record = !args.iter().any(|a| a == "--no-record");
+        return watch(&ch, &room, &root, interval, record);
+    }
+
+    let state = ch.probe(&room)?;
+    let stream = ch.stream(&room).ok().flatten();
+    println!("{}", serde_json::to_string_pretty(&serde_json::json!({
+        "signer": base, "room": room, "state": state,
+        "stream": stream.map(|s| s.url),
+    }))?);
+    Ok(())
+}
+
 fn opt(args: &[String], name: &str) -> Option<String> {
     let i = args.iter().position(|a| a == name)?;
     args.get(i + 1).cloned()
@@ -88,7 +155,7 @@ fn opt(args: &[String], name: &str) -> Option<String> {
 /// 哨兵主循环。只做一件事：把「未开播 → 开播」变成新 session 目录 + 一个 ffmpeg 子进程。
 /// 进程重启后再跑同一个房间，`store::open` 用开播时间当目录名，接着写就是续跑。
 fn watch(
-    ch: &BiliChannel,
+    ch: &dyn Channel,
     room: &studio_core::Room,
     root: &Path,
     interval: u64,

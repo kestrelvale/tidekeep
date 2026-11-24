@@ -127,11 +127,28 @@ fetch/XHR 钩子）。所以抖音通道的每一次请求都走 `POST /fetch`�
 STUDIO_SIGNER=http://127.0.0.1:7790 ./target/debug/studio douyin https://live.douyin.com/252427709285
 ```
 
+## 内容爬取（抖音，v0.3）
+
+```sh
+# 列作品（主页 URL 或裸 sec_uid 都行），最多 30 条
+./target/debug/studio douyin posts https://www.douyin.com/user/<sec_uid> --limit 30
+# 顺手把本体视频下到磁盘（幂等，已下过的跳过）
+./target/debug/studio douyin posts https://www.douyin.com/user/<sec_uid> --limit 30 --download vods/
+```
+
+接口配方（实测，未登录可用）：
+
+```
+/aweme/v1/web/aweme/post/?sec_user_id=<sec>&count=18&max_cursor=<cursor>
+  &device_platform=webapp&aid=6383&channel=channel_pc_web
+```
+
+少写 `device_platform/aid/channel` 会返 `status_code 5`；多写 `publish_video_strategy_type`
+这类反而被 WAF 断连。别照抄页面自己那 40 个参数：那是给重放用，重放只会拿到 JS 挑战页。
+
 ## 还没做
 
 - 弹幕：B 站走 blivedm（MIT）；抖音直播间弹幕要长连接，单独开 trait
-- 抖音内容爬取：通道已能连续取到作品列表/点赞数（页面内 `/aweme/v1/web/aweme/post/`），
-  接口还没暴露成命令
 - 搜索接口要登录态（`status_code 2483`），需要接登录
 - 作品下载：可整段外包 Douyin_TikTok_Download_API（Apache-2.0，REST + MCP + Docker）
 - 分析 / 分发 / 看板

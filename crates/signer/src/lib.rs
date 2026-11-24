@@ -33,6 +33,8 @@ pub struct Config {
     /// 站点就绪条件（JS 表达式，真值为真算就绪）。
     /// SPA 的 `readyState=complete` 早于业务脚本注入，光等 DOM 会拿到半个页面。
     pub wait_for: Option<String>,
+    /// 额外在 document-start 注入的 JS（可选）。网络旁听钩子总是会装。
+    pub inject: Option<String>,
 }
 
 impl Default for Config {
@@ -45,9 +47,59 @@ impl Default for Config {
             settle: Duration::from_millis(800),
             user_agent: None,
             wait_for: None,
+            inject: None,
         }
     }
 }
+
+/// 网络旁听钩子：document-start 注入，旁听页面**自己**发的请求。
+///
+/// 为什么不自己构造请求：抖音的 a_bogus 由页内 webmssdk 现算，参数集还带
+/// webid / uifid / verifyFp / msToken，自己拼十次九次 "Sign Invalid"。
+/// 让页面自己发、我们只旁听响应，签名与参数就永远是对的。
+pub const NET_TAP_JS: &str = r#"
+(function(){
+  if (window.__studio_net) return;
+  var arr = []; window.__studio_net = arr;
+  var MAX = 40, MAXBODY = 524288;
+  function push(url, status, body){
+    try {
+      if (typeof body !== "string") return;
+      if (body.length > MAXBODY) body = body.slice(0, MAXBODY) + "...[truncated]";
+      arr.push({ url: String(url), status: status, body: body, t: Date.now() });
+      if (arr.length > MAX) arr.shift();
+    } catch (e) {}
+  }
+  var of = window.fetch;
+  if (of) {
+    window.fetch = function(input, init){
+      var url = (typeof input === "string") ? input : ((input && input.url) || "");
+      var p = of.apply(this, arguments);
+      try {
+        p.then(function(r){
+          try {
+            var ct = (r.headers && r.headers.get && r.headers.get("content-type")) || "";
+            if (ct.indexOf("json") >= 0 || ct.indexOf("text") >= 0) {
+              r.clone().text().then(function(t){ push(url, r.status, t); }).catch(function(){});
+            }
+          } catch (e) {}
+          return r;
+        }).catch(function(){});
+      } catch (e) {}
+      return p;
+    };
+  }
+  var xo = XMLHttpRequest.prototype.open, xs = XMLHttpRequest.prototype.send;
+  XMLHttpRequest.prototype.open = function(m, u){ try { this.__su = u; } catch (e) {} return xo.apply(this, arguments); };
+  XMLHttpRequest.prototype.send = function(){
+    var x = this;
+    try {
+      x.addEventListener("loadend", function(){ try { push(x.__su, x.status, x.responseText); } catch (e) {} });
+    } catch (e) {}
+    return xs.apply(this, arguments);
+  };
+})();
+"#;
 
 const BLANK_PAGE: &str = r#"<!doctype html><html><head><meta charset="utf-8"><title>studio signer</title></head>
 <body><div id="app"></div><script>window.__studio_signer = { ready: true };</script></body></html>"#;
@@ -62,7 +114,10 @@ mod imp {
     use objc2_foundation::{
         NSArray, NSDate, NSHTTPCookie, NSError, NSRunLoop, NSString, NSURL, NSURLRequest,
     };
-    use objc2_web_kit::{WKWebView, WKWebViewConfiguration, WKWebsiteDataStore};
+    use objc2_web_kit::{
+        WKUserScript, WKUserScriptInjectionTime, WKWebView, WKWebViewConfiguration,
+        WKWebsiteDataStore,
+    };
     use std::ptr::NonNull;
 
     /// 主线程独占的 WebKit 页面。`!Send`，不要跨线程移动。
@@ -84,6 +139,23 @@ mod imp {
             unsafe {
                 let store = WKWebsiteDataStore::nonPersistentDataStore(mtm);
                 conf.setWebsiteDataStore(&store);
+            }
+            // 网络旁听必须在页面自己的脚本之前挂上，否则 SPA 首次请求就漏了
+            unsafe {
+                let ucc = conf.userContentController();
+                for src in [NET_TAP_JS.to_string(), cfg.inject.clone().unwrap_or_default()] {
+                    if src.is_empty() {
+                        continue;
+                    }
+                    let code = NSString::from_str(&src);
+                    let script = WKUserScript::initWithSource_injectionTime_forMainFrameOnly(
+                        mtm.alloc(),
+                        &code,
+                        WKUserScriptInjectionTime(0), // AtDocumentStart
+                        true,
+                    );
+                    ucc.addUserScript(&script);
+                }
             }
             let frame = objc2_core_foundation::CGRect::new(
                 objc2_core_foundation::CGPoint::new(0.0, 0.0),
@@ -339,6 +411,18 @@ mod imp {
             let v = self.eval_json(&format!("typeof window[{name:?}]"))?;
             Ok(v.as_str().map(|s| s != "undefined").unwrap_or(false))
         }
+
+        /// 旁听到的页面请求（document-start 钩子收集的），最新的在后。
+        pub fn net_entries(&self) -> Result<serde_json::Value> {
+            let raw = self.eval_raw("JSON.stringify(window.__studio_net || [])")?;
+            Ok(serde_json::from_str(&raw).unwrap_or(serde_json::Value::Array(vec![])))
+        }
+
+        /// 清空旁听缓存，用于「等这条请求」的轮询起手。
+        pub fn net_clear(&self) -> Result<()> {
+            self.eval_raw("window.__studio_net = window.__studio_net ? (window.__studio_net.length = 0, \"ok\") : \"no-tap\"")?;
+            Ok(())
+        }
     }
 }
 
@@ -367,6 +451,12 @@ mod imp {
             bail!("不支持的平台")
         }
         pub fn cookies(&self) -> Result<Vec<(String, String)>> {
+            bail!("不支持的平台")
+        }
+        pub fn net_entries(&self) -> Result<serde_json::Value> {
+            bail!("不支持的平台")
+        }
+        pub fn net_clear(&self) -> Result<()> {
             bail!("不支持的平台")
         }
         pub fn cookie_header(&self) -> Result<String> {
@@ -433,6 +523,7 @@ enum Req {
     },
     Navigate { url: String, reply: Sender<Result<serde_json::Value>> },
     Raw { code: String, reply: Sender<Result<serde_json::Value>> },
+    Net { clear: bool, reply: Sender<Result<serde_json::Value>> },
     Cookies { reply: Sender<Result<serde_json::Value>> },
 }
 
@@ -544,6 +635,12 @@ pub fn serve(cfg: Config, port: u16) -> Result<()> {
                     };
                     let _ = reply.send(out);
                 }
+                Req::Net { clear, reply } => {
+                    if clear {
+                        let _ = signer.net_clear();
+                    }
+                    let _ = reply.send(signer.net_entries());
+                }
                 Req::Cookies { reply } => {
                     let out = signer.cookie_header().map(|h| {
                         serde_json::json!({ "header": h, "header_len": h.len() })
@@ -594,6 +691,10 @@ impl Api {
                     "ok": true, "host": "webkit", "base": self.base
                 }),
                 "/cookies" => self.cookies(),
+                "/net" => {
+                    let clear = body.contains("clear");
+                    self.net(clear)
+                }
                 "/probe" => self.probe_raw(if body.is_empty() { DEFAULT_PROBE } else { &body }),
                 "/fetch" => self.page_fetch(&body),
                 "/eval" | "/sign" => match self.sign_request(&body) {
@@ -709,6 +810,14 @@ impl Api {
         let (tx, rx) = channel();
         let req = Req::Eval { code: code.to_string(), with_cookies: false, skip_wait: true, reply: tx };
         if self.tx.send(req).is_err() {
+            return err_json(anyhow!("主线程已退出"));
+        }
+        wait(rx)
+    }
+
+    fn net(&self, clear: bool) -> serde_json::Value {
+        let (tx, rx) = channel();
+        if self.tx.send(Req::Net { clear, reply: tx }).is_err() {
             return err_json(anyhow!("主线程已退出"));
         }
         wait(rx)

@@ -59,7 +59,7 @@ checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
 name = "channel-bili"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "serde_json",
@@ -69,7 +69,7 @@ dependencies = [
 
 [[package]]
 name = "channel-douyin"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "serde",
@@ -533,7 +533,7 @@ dependencies = [
 
 [[package]]
 name = "recorder"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "studio-core",
@@ -657,7 +657,7 @@ checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
 
 [[package]]
 name = "studio-cli"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "channel-bili",
@@ -671,7 +671,7 @@ dependencies = [
 
 [[package]]
 name = "studio-core"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "serde",
@@ -680,7 +680,7 @@ dependencies = [
 
 [[package]]
 name = "studio-host"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "channel-bili",
@@ -693,7 +693,7 @@ dependencies = [
 
 [[package]]
 name = "studio-signer"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "block2",
@@ -709,7 +709,7 @@ dependencies = [
 
 [[package]]
 name = "studio-web"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "serde_json",

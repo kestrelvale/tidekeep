@@ -3,7 +3,15 @@
   "title": "抖音通道",
   "license": "MIT",
   "isolation": "external-service",
-  "requires": ["signer"],
-  "provides": ["resolve", "probe", "stream"],
+  "requires": [
+    "signer"
+  ],
+  "provides": [
+    "resolve",
+    "probe",
+    "stream",
+    "posts",
+    "download"
+  ],
   "source": "自研；所有请求借道签名宿主在页面里发，本地不拼签名/不拼 Cookie"
 }

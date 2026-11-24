@@ -2,6 +2,26 @@
 
 本文件记录每个版本「能干什么」，不记录「改了什么代码」——能力边界才是版本号的含义。
 
+## v0.3 — 抖音内容爬取（作品列表 + 下载）与网络旁听
+
+- **内容爬取 `studio douyin posts <主页URL|sec_uid> [--limit N] [--download DIR]`**：
+  分页到够为止（每页 18 条，`max_cursor` 翻页，`has_more` / 空页 / 游标不动三种条件收尾，
+  翻页间歇 800ms 防限流）。每条只留运营决策会用的字段：发布时间、时长、点赞/评论/分享/收藏、
+  播放地址、封面、是否置顶。
+- **作品下载**：`--download DIR` 落 `<aweme_id>.mp4`，已存在且非空直接跳过（幂等）；
+  图文作品没有播放地址 → 跳过并说明，不算失败。douyinvod 的 CDN 只认 UA/Referer，不必借道签名宿主。
+  实测两条作品落到磁盘 4.7MB / 5.0MB，ffprobe 时长与接口 `duration` 一致。
+- **接口配方（实测）**：`/aweme/v1/web/aweme/post/?sec_user_id=..&count=18&max_cursor=0
+  &device_platform=webapp&aid=6383&channel=channel_pc_web` 就够，未登录也能出数据。
+  少写 `device_platform/aid/channel` → `status_code 5`；多写 `publish_video_strategy_type` /
+  `locate_query` 反而被 WAF 断连。旧版 `iesdouyin.com/web/api/v2/aweme/post/` 已废（200 空 body）。
+- **网络旁听 `NET_TAP`**：签名宿主在 document-start 注入钩子，旁听页面**自己**发的 fetch/XHR
+  响应（`POST /net`，可 `{"clear":true}` 起手）。用途：不猜参数、不拼签名，让站点自己发、我们只看结果。
+- **`studio watch` 不再绑死 B 站**：改成吃 `Channel` trait 对象，抖音房间也能进哨兵循环。
+  实测 `studio douyin watch <直播间>` → 开播建 `sessions/douyin/<room_id>/<探测时刻>`，按间隔探测。
+  注意抖音房间对象里没有任何开播时间字段，session 目录名只能用首次探测时刻。
+- 单测补到抖音通道 7 条（sec_uid 解析、作品字段解析、缺字段不 panic）。
+
 ## v0.2 — 抖音通道跑通（签名宿主 + 页面内请求）
 
 - **签名宿主 `signer-probe`**：WKWebView + JavaScriptCore，跑平台自己的前端 JS。
