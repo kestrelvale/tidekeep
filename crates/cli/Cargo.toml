@@ -1,0 +1,18 @@
+[package]
+name = "studio-cli"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "studio"
+path = "src/main.rs"
+
+[dependencies]
+studio-core = { workspace = true }
+channel-bili = { workspace = true }
+channel-douyin = { workspace = true }
+recorder = { workspace = true }
+studio-host = { workspace = true }
+studio-web = { workspace = true }
+serde_json = { workspace = true }
+anyhow = { workspace = true }

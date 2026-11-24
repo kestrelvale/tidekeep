@@ -1,0 +1,14 @@
+{
+  "name": "signer",
+  "title": "签名宿主（WKWebView）",
+  "license": "MIT",
+  "isolation": "subprocess",
+  "requires": [],
+  "provides": [
+    "sign",
+    "eval",
+    "fetch",
+    "cookies"
+  ],
+  "source": "自研；WKWebView + JavaScriptCore 跑目标平台自己的 JS"
+}

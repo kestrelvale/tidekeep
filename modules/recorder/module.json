@@ -1,0 +1,9 @@
+{
+  "name": "recorder",
+  "title": "直播录制",
+  "license": "MIT",
+  "isolation": "subprocess",
+  "requires": ["ffmpeg", "ffprobe"],
+  "provides": ["record"],
+  "source": "自研；分段与废段清理的做法参考 StreamCap (MIT)"
+}

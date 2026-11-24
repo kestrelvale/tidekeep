@@ -1,0 +1,137 @@
+# self-media studio
+
+自媒体工作台。四件事：哨兵监听 → 内容抓取 → 分析分发 → 运营决策。
+
+**当前状态：可跑的 macOS 版工具箱 v0.2。** 本地 Web GUI + 多房间哨兵 + 自动录制 + 模块格子 + 许可证闸门，
+外加**签名宿主**（WKWebView 跑平台自己的 JS，页面内发请求）和**抖音通道**——抖音已能查到开播状态、
+拿到流地址并真的录下来。
+
+![界面](docs/gui.png)
+
+## 跑起来
+
+工具链装在仓库内（`.rustup/` + `.cargo-home/`），因为这台机器的 Homebrew rustc 是 x86_64 构建、
+和 arm64 的 CommandLineTools 链接不上。`./run.sh` 第一次跑会自动装，之后就是 cargo 的薄包装。
+
+```sh
+./run.sh test
+
+# 图形界面（默认 127.0.0.1:7788，自动开浏览器）
+./run.sh run --bin studio -- gui
+
+# 命令行
+./run.sh run --bin studio -- probe https://live.bilibili.com/6
+./run.sh run --bin studio -- watch https://live.bilibili.com/6 --interval 60
+./run.sh run --bin studio -- mod list
+```
+
+GUI 的根目录默认是 `sessions/`，可以 `--root` 换；`--interval` 是探测间隔（秒）。
+
+## 结构
+
+```
+crates/core          数据形状 + Channel 契约 + 落盘布局（无平台知识）
+crates/channel-bili  B 站通道（resolve / probe / stream）
+crates/recorder      ffmpeg 子进程录制（分段 / 废段清理 / 断点续段）
+crates/host          房间列表持久化 + 多房间哨兵 + 产物索引 + 模块清单
+crates/web           本地 Web GUI（内嵌单页，不依赖 node/前端构建）
+crates/channel-douyin 抖音通道（借道签名宿主，本地不拼签名/不拼 Cookie）
+crates/signer        签名宿主：WKWebView + JavaScriptCore，页面内 eval/sign/fetch/cookies
+crates/cli           studio gui | probe | watch | douyin | mod
+modules/*/module.json  模块清单（带 license，供闸门检查）
+```
+
+界面不用 Tauri/Electron：那些要 node + 前端构建链，而这里只有一页，
+一个内嵌 HTML + 一个 HTTP 服务就够，产物仍是单个可执行文件。
+
+通道契约三个动词，够用为止：
+
+| 动词 | 职责 |
+|---|---|
+| `resolve(url) -> Room` | 短链/短号归一成真实 room_id |
+| `probe(Room) -> RoomState` | 一次探测：live / 标题 / 在线 / 开播时间 |
+| `stream(Room) -> StreamSource` | 可喂 ffmpeg 的地址 + 必需请求头 |
+
+弹幕是长连接、和状态探测不同传输层，等第二个平台落地再单独开 trait，不硬塞进这个。
+
+## 落盘
+
+```
+sessions/<platform>/<room_id>/<started_at>/
+    meta.json       Room + RoomState 快照
+    video/part_0000.mkv   每段 1800s，-c copy 不转码
+    danmaku.jsonl   未实现
+    stats.jsonl     {"t","online_count","title"}
+    transcript.jsonl
+```
+
+目录名用**开播时间**当 session id，进程崩了重跑同一个房间会拿回同一个目录，接着写就是断点续跑；
+录制续段按已有段数往后编号，不覆盖旧文件。
+
+容器默认 **mkv 不是 mp4**：进程被杀时 mp4 最后一段没有 moov atom 直接废，mkv 不会。
+
+## 许可证闸门
+
+`studio mod list` 会标出每个模块的许可证，AGPL / 非商用许可直接判「⛔ 不可分发」。
+理由：这类项目被包进分发物会污染整个产品的授权，而选型阶段没人记得，所以让它一条命令就能看见。
+
+## 签名宿主
+
+抖音这类平台的接口要 `a_bogus` / `X-Bogus` 类参数，算法靠平台下发的前端 JS 算。
+江湖工具箱的做法是 MinApp：WebView2 渲染页面 + Esprima 解析 + Jint 在自家进程里执行那段 JS。
+macOS 上的等价物就是 **WKWebView + JavaScriptCore**（系统自带），要跑的是平台自己的 JS，
+而 JS 是明文——**不需要碰任何加壳二进制**。
+
+```sh
+# 起一个宿主（6790 换成你要的端口），页面停在目标站
+./target/debug/signer-probe serve --port 7790 --url https://www.douyin.com/ --timeout 60
+
+./target/debug/signer-probe probe                       # 7 项自检
+./target/debug/signer-probe sign douyin-a-bogus '<query string>'
+./target/debug/signer-probe cookies                     # 同会话 Cookie 头
+```
+
+宿主提供的 HTTP 接口：
+
+| 接口 | 用途 |
+|---|---|
+| `GET /health` | 活着没 |
+| `POST /eval` | 在页面里跑一段 JS（返回 JSON） |
+| `POST /sign` | `{preset:"douyin-a-bogus", arg}`，顺带返回同会话 cookie |
+| `POST /probe` | 不等就绪，直接问页面现在什么样（诊断用） |
+| `POST /fetch` | `{url,method,headers,body}`：**在页面里**发请求 |
+| `POST /navigate` | `{url}` 换页 |
+
+### 关键结论：页面内发请求，而不是外面拼签名
+
+实测同一接口三种打法：
+
+| 打法 | 结果 |
+|---|---|
+| 外面裸请求 | `403 Blocked by ArgusSecurityPlugin Uifid Not Found` |
+| 外面拼 `a_bogus` + 同会话 Cookie | 还是 403 |
+| **在页面里 `fetch`** | **200，正常返回数据** |
+
+抖音认的不是"签名 + Cookie 这堆参数"，而是**浏览器里那个身份整体**（指纹、cookie、页面自己挂的
+fetch/XHR 钩子）。所以抖音通道的每一次请求都走 `POST /fetch`，本地不拼签名、不拼 Cookie。
+
+两个已经踩过的坑，写下来免得重犯：
+
+- 抖音会把 `www.douyin.com/` 送到 `/jingxuan`（精选版），那个页面**没有 `sign`，只有 `frontierSign`**。
+  所以就绪条件是 `sign || frontierSign` 存在，而不是固定等某一个。
+- WebKit **不接受 `evaluateJavaScript` 返回 Promise**（会报 unsupported type），
+  所以异步结果先落在 `window.__studio_async` 上，外面轮询取。
+
+```sh
+# 抖音：URL → 状态 → 流地址，一条命令
+STUDIO_SIGNER=http://127.0.0.1:7790 ./target/debug/studio douyin https://live.douyin.com/252427709285
+```
+
+## 还没做
+
+- 弹幕：B 站走 blivedm（MIT）；抖音直播间弹幕要长连接，单独开 trait
+- 抖音内容爬取：通道已能连续取到作品列表/点赞数（页面内 `/aweme/v1/web/aweme/post/`），
+  接口还没暴露成命令
+- 搜索接口要登录态（`status_code 2483`），需要接登录
+- 作品下载：可整段外包 Douyin_TikTok_Download_API（Apache-2.0，REST + MCP + Docker）
+- 分析 / 分发 / 看板

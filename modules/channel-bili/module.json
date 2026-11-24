@@ -1,0 +1,9 @@
+{
+  "name": "channel-bili",
+  "title": "B 站通道",
+  "license": "MIT",
+  "isolation": "none",
+  "requires": [],
+  "provides": ["resolve", "probe", "stream"],
+  "source": "自研，只用 B 站公开 web 接口"
+}

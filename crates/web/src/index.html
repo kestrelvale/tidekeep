@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>自媒体工具箱</title>
+<link rel="icon" href="data:,">
+<style>
+  :root{--bg:#0e1116;--panel:#161b22;--line:#232a33;--fg:#e6edf3;--dim:#8b98a5;--acc:#3fb950;--warn:#d29922;--bad:#f85149;--blue:#58a6ff}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.55 -apple-system,"PingFang SC",system-ui,sans-serif}
+  header{display:flex;align-items:baseline;gap:12px;padding:18px 22px;border-bottom:1px solid var(--line)}
+  header h1{font-size:16px;margin:0;font-weight:600;letter-spacing:.5px}
+  header .root{color:var(--dim);font-size:12px;font-family:ui-monospace,monospace}
+  main{padding:20px 22px 60px;max-width:1100px}
+  h2{font-size:13px;color:var(--dim);font-weight:600;letter-spacing:1.5px;margin:28px 0 12px;text-transform:uppercase}
+  h2:first-child{margin-top:0}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 13px}
+  .card .t{font-weight:600;margin-bottom:6px}
+  .card .m{color:var(--dim);font-size:12px}
+  .chip{display:inline-block;font-size:11px;padding:1px 7px;border-radius:10px;border:1px solid var(--line);color:var(--dim);margin-top:8px}
+  .chip.ok{color:var(--acc);border-color:#1f6f34}
+  .chip.todo{color:var(--warn);border-color:#6b5311}
+  .chip.bad{color:var(--bad);border-color:#7d2320}
+  .card.todo{opacity:.55}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line)}
+  th{color:var(--dim);font-weight:500;font-size:12px}
+  tr:hover td{background:#12171e}
+  .dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:7px;background:#484f58}
+  .dot.live{background:var(--bad);box-shadow:0 0 7px var(--bad)}
+  .dot.rec{background:var(--acc);box-shadow:0 0 7px var(--acc);animation:p 1.4s infinite}
+  @keyframes p{50%{opacity:.35}}
+  .row{display:flex;gap:8px;margin-bottom:14px}
+  input[type=text]{flex:1;background:#0b0f14;border:1px solid var(--line);color:var(--fg);padding:9px 11px;border-radius:7px;font-size:13px;font-family:ui-monospace,monospace}
+  input[type=text]:focus{outline:none;border-color:#2f81f7}
+  button{background:#21262d;border:1px solid var(--line);color:var(--fg);padding:8px 14px;border-radius:7px;cursor:pointer;font-size:13px}
+  button:hover{background:#2b323b}
+  button.primary{background:#238636;border-color:#2ea043}
+  button.primary:hover{background:#2ea043}
+  button.mini{padding:4px 9px;font-size:12px}
+  button.danger{color:var(--bad)}
+  .mono{font-family:ui-monospace,monospace;font-size:12px;color:var(--dim)}
+  .err{color:var(--bad);font-size:12px}
+  .empty{color:var(--dim);padding:18px 10px;font-size:13px}
+  .gate{font-size:12px;color:var(--dim);margin-top:10px}
+</style>
+</head>
+<body>
+<header>
+  <h1>自媒体工具箱</h1>
+  <span class="root" id="root"></span>
+</header>
+<main>
+  <h2>模块</h2>
+  <div class="grid" id="mods"></div>
+
+  <h2>直播间</h2>
+  <div class="row">
+    <input type="text" id="url" placeholder="https://live.bilibili.com/7734200" autocomplete="off">
+    <button class="primary" onclick="addRoom()">添加</button>
+  </div>
+  <div id="rooms"></div>
+
+  <h2>录制产物</h2>
+  <div id="sessions"></div>
+</main>
+
+<script>
+const PLANNED = [
+  {t:"作品下载", d:"抖音/B站 单作品 · 主页 · 合集", s:"todo", why:"卡签名宿主"},
+  {t:"去水印", d:"原片直链提取", s:"todo", why:"跟下载同一套解析"},
+  {t:"素材提取", d:"按关键词/话题批量抓", s:"todo", why:""},
+  {t:"弹幕采集", d:"blivedm (MIT)", s:"todo", why:"下一块"},
+  {t:"视频分析", d:"转写 + 切片 + 热度曲线", s:"todo", why:""},
+  {t:"矩阵分发", d:"人工确认后推送", s:"todo", why:""},
+];
+
+let state = null;
+
+async function refresh(){
+  const r = await fetch('/api/state');
+  state = await r.json();
+  document.getElementById('root').textContent = state.root;
+  renderModules();
+  renderRooms();
+  renderSessions();
+}
+
+function renderModules(){
+  const el = document.getElementById('mods');
+  el.innerHTML = '';
+  for (const m of state.modules){
+    const cls = m.blocked ? 'bad' : (m.installed ? 'ok' : 'todo');
+    const label = m.blocked ? '⛔ 不可分发' : (m.installed ? '✓ 可用' : '缺依赖');
+    el.insertAdjacentHTML('beforeend', `
+      <div class="card">
+        <div class="t">${esc(m.title || m.name)}</div>
+        <div class="m">${esc(m.name)} · ${esc(m.isolation)}</div>
+        <div class="m">提供 ${esc((m.provides||[]).join(', '))}</div>
+        <span class="chip ${cls}">${label}</span>
+        <span class="chip">${esc(m.license)}</span>
+      </div>`);
+  }
+  for (const p of PLANNED){
+    el.insertAdjacentHTML('beforeend', `
+      <div class="card todo">
+        <div class="t">${esc(p.t)}</div>
+        <div class="m">${esc(p.d)}</div>
+        <span class="chip todo">待建${p.why ? ' · ' + esc(p.why) : ''}</span>
+      </div>`);
+  }
+}
+
+function renderRooms(){
+  const el = document.getElementById('rooms');
+  if (!state.rooms.length){ el.innerHTML = '<div class="empty">还没有房间。粘一个直播间地址进来。</div>'; return; }
+  let h = `<table><thead><tr><th>状态</th><th>主播</th><th>房间</th><th>标题</th><th>在线</th><th>自动录制</th><th></th></tr></thead><tbody>`;
+  for (const r of state.rooms){
+    const dot = r.recording ? 'rec' : (r.live ? 'live' : '');
+    const st = r.recording ? '录制中' : (r.live ? '直播中' : '离线');
+    h += `<tr>
+      <td><span class="dot ${dot}"></span>${st}</td>
+      <td>${esc(r.host_name || '-')}</td>
+      <td class="mono">${esc(r.room_id || r.url)}</td>
+      <td>${esc(r.title || '')}${r.last_error ? `<div class="err">${esc(r.last_error)}</div>` : ''}</td>
+      <td class="mono">${r.online == null ? '-' : r.online.toLocaleString()}</td>
+      <td><button class="mini" onclick="toggleAuto(${JSON.stringify(r.url).replace(/"/g,'&quot;')}, ${!r.auto_record})">${r.auto_record ? '开' : '关'}</button></td>
+      <td><button class="mini danger" onclick="delRoom(${JSON.stringify(r.url).replace(/"/g,'&quot;')})">删除</button></td>
+    </tr>`;
+  }
+  el.innerHTML = h + '</tbody></table>';
+}
+
+function renderSessions(){
+  const el = document.getElementById('sessions');
+  if (!state.sessions.length){ el.innerHTML = '<div class="empty">还没有录到东西。</div>'; return; }
+  let h = `<table><thead><tr><th>开播时间</th><th>平台</th><th>房间</th><th>段数</th><th>大小</th></tr></thead><tbody>`;
+  for (const s of state.sessions){
+    h += `<tr>
+      <td class="mono">${new Date(s.started_at*1000).toLocaleString('zh-CN')}</td>
+      <td>${esc(s.platform)}</td>
+      <td class="mono">${esc(s.room_id)}</td>
+      <td>${s.segments}</td>
+      <td class="mono">${(s.bytes/1048576).toFixed(1)} MB</td>
+    </tr>`;
+  }
+  el.innerHTML = h + '</tbody></table>';
+}
+
+async function addRoom(){
+  const i = document.getElementById('url');
+  const url = i.value.trim();
+  if (!url) return;
+  i.disabled = true;
+  const r = await fetch('/api/rooms/add', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({url})});
+  const j = await r.json();
+  i.disabled = false;
+  if (!j.ok) alert(j.error || '添加失败');
+  else { i.value = ''; refresh(); }
+}
+
+async function delRoom(url){
+  if (!confirm('删掉这个房间？正在录的会停下。')) return;
+  await fetch('/api/rooms/remove', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({url})});
+  refresh();
+}
+
+async function toggleAuto(url, on){
+  await fetch('/api/rooms/auto', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({url, on})});
+  refresh();
+}
+
+function esc(s){ return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+document.getElementById('url').addEventListener('keydown', e => { if (e.key === 'Enter') addRoom(); });
+refresh();
+setInterval(refresh, 3000);
+</script>
+</body>
+</html>
