@@ -2,6 +2,26 @@
 
 本文件记录每个版本「能干什么」，不记录「改了什么代码」——能力边界才是版本号的含义。
 
+## v0.5 — 实时弹幕（B 站）
+
+新增 `danmaku` 模块 + `crates/danmaku`：B 站直播间弹幕实时采集，并且接进哨兵，开播自动开抓。
+
+- **`studio danmaku <直播间URL> [--seconds N] [--out 文件]`**：stdout 纯 jsonl（`--out` 落文件），
+  人眼视图写 stderr。事件五类：`chat` / `gift` / `super_chat` / `guard` / `enter` / `like`，
+  字段 `ts/type/uid/user/text/price/medal`。人气值、在线榜、进场特效丢弃（噪音）。
+- **哨兵联动**：`studio watch` 见到 B 站房间开播后起弹幕线程写 `<session>/danmaku.jsonl`，
+  下播置 stop 收工；抖音房间明确打印「弹幕暂未接入」，不假装成功。
+- **全手写长连接**：本机离线、缓存无 tokio / tungstenite / brotli，所以 RFC6455 握手 + 掩码帧、
+  B 站 16 字节封包头、zlib 子包递归解包、心跳（30s）都是自己写的。protover=3(brotli) 明确报错不静默。
+- **踩到的四个坑**：① `getDanmuInfo` 必须 wbi 签名 + buvid cookie，否则一律 `-352`
+  （看着像封 IP，其实只是缺签名）——签名逻辑抽成 `crates/channel-bili/src/wbi.rs` 两边共用；
+  ② `host_list` 6 个 CDN 要按序试，且必须等到 `op=8 / code=0` 才算连上；
+  ③ 不能一字节一字节读帧，改 16KB 整块读再切帧，否则热门房间接收窗口塞死；
+  ④ DANMU_MSG 的 `info[1]` 是文本字符串、`info[2]` 是 `[uid, 用户名, ...]`，不是数组套数组。
+- **实测**：房间 545068（德云色，43 万在线）录 70s → 14.9MB mkv + `danmaku.jsonl` 5 条，
+  字段完整（含粉丝牌）。房间 7734200 赛事房 25s 收到聊天/进场/点赞/人气各类事件。
+- **已知限制**：未登录（uid=0）会被平台打码采样，用户名成 `高***`、条数少于真实值；要全量需登录态。
+
 ## v0.4 — 两个插件 × 两个平台（直播采集 + 直接内容采集）
 
 框架不变，把两个插件真的做出来，各覆盖抖音 / B 站：

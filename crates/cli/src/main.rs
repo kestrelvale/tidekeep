@@ -3,6 +3,7 @@
 //!   studio probe <url>                        查一次状态
 //!   studio watch <url> [--root DIR]           哨兵：开播即建 session、录制（断流自动续录）
 //!   studio collect <url> [--download DIR]     内容采集：作品列表 + 下载
+//!   studio danmaku <直播间URL> [--seconds N]  弹幕实时采集（B 站）
 //!   studio mod list                           列已装模块 + 许可证闸门
 //!
 //! 还没做：弹幕（长连接）、分析分发。
@@ -17,6 +18,7 @@ use std::time::Duration;
 use std::sync::Arc;
 use studio_core::{store, Channel, Collector, Content};
 use studio_dl::{EngineKind, Job};
+use studio_danmaku::{Event, Kind, Opts as DmOpts};
 
 fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -50,6 +52,10 @@ fn main() -> anyhow::Result<()> {
 
     if cmd == "collect" {
         return collect_cmd(&args);
+    }
+
+    if cmd == "danmaku" {
+        return danmaku_cmd(&args);
     }
 
     let url = args.get(1).ok_or_else(|| anyhow!("缺少直播间 URL\n{USAGE}"))?;
@@ -168,11 +174,23 @@ fn watch(
     interval: u64,
     record: bool,
 ) -> anyhow::Result<()> {
+    watch_with_danmaku(ch, room, root, interval, record, true)
+}
+
+fn watch_with_danmaku(
+    ch: Arc<dyn Channel>,
+    room: studio_core::Room,
+    root: &Path,
+    interval: u64,
+    record: bool,
+    danmaku: bool,
+) -> anyhow::Result<()> {
     println!("哨兵启动: {} {} 每 {}s 探测一次，录制={}", room.platform, room.room_id, interval, record);
 
     let cfg = recorder::RecorderConfig::default();
     let mut session: Option<store::Session> = None;
     let mut sup: Option<recorder::Supervisor> = None;
+    let mut dm: Option<(Arc<std::sync::atomic::AtomicBool>, std::thread::JoinHandle<()>)> = None;
     let mut was_live = false;
 
     loop {
@@ -203,6 +221,47 @@ fn watch(
                     Err(e) => eprintln!("[{}] 录制起不来: {e}", now()),
                 }
             }
+            // 弹幕和视频同一个 session 目录：一场直播的所有证据（画面 + 弹幕 + 人气）落在同一处
+            if danmaku && room.platform == studio_core::Platform::Bilibili {
+                let jsonl = s.dir.join("danmaku.jsonl");
+                let room_id = room.room_id.clone();
+                let flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                let f2 = flag.clone();
+                let handle = std::thread::spawn(move || {
+                    let mut file = match std::fs::OpenOptions::new().create(true).append(true).open(&jsonl) {
+                        Ok(f) => f,
+                        Err(e) => {
+                            eprintln!("弹幕文件打不开: {e}");
+                            return;
+                        }
+                    };
+                    while !f2.load(std::sync::atomic::Ordering::SeqCst) {
+                        let opts = DmOpts { seconds: None, stop: Some(f2.clone()) };
+                        let r = studio_danmaku::watch_bili(&room_id, &opts, |e: &Event| {
+                            if f2.load(std::sync::atomic::Ordering::SeqCst) {
+                                return false;
+                            }
+                            if let Ok(line) = serde_json::to_string(e) {
+                                use std::io::Write;
+                                let _ = writeln!(file, "{line}");
+                                let _ = file.flush();
+                            }
+                            true
+                        });
+                        if let Err(e) = r {
+                            eprintln!("弹幕连接断开: {e}");
+                        }
+                        if f2.load(std::sync::atomic::Ordering::SeqCst) {
+                            break;
+                        }
+                        sleep(Duration::from_secs(2));
+                    }
+                });
+                dm = Some((flag, handle));
+                println!("[{}] 弹幕采集 → danmaku.jsonl", now());
+            } else if danmaku {
+                println!("[{}] 抖音弹幕暂未接入（要 protobuf + 签名握手），本场只录画面", now());
+            }
             session = Some(s);
         } else if !state.live && was_live {
             println!("[{}] 下播", now());
@@ -213,6 +272,11 @@ fn watch(
             } else if let Some(s) = &session {
                 // 没在录也要清一次历史残段（上次异常退出留下的）
                 let _ = recorder::prune(&s.dir.join("video"), cfg.extension, &cfg);
+            }
+            if let Some((flag, handle)) = dm.take() {
+                flag.store(true, std::sync::atomic::Ordering::SeqCst);
+                let _ = handle.join();
+                println!("[{}] 弹幕收工", now());
             }
             session = None;
         }
@@ -291,6 +355,47 @@ fn collect_cmd(args: &[String]) -> anyhow::Result<()> {
         println!("下载完成：成功 {ok}，跳过 {skip}，失败 {}，目录 {}", items.len() - ok - skip, dir.display());
     }
     Ok(())
+}
+
+/// 弹幕采集：默认打到 stdout（一行一条），`--out` 落 jsonl。
+fn danmaku_cmd(args: &[String]) -> anyhow::Result<()> {
+    let url = args.get(1).ok_or_else(|| {
+        anyhow!("用法: studio danmaku <直播间URL> [--seconds N] [--out danmaku.jsonl]")
+    })?;
+    let room = room_number(url).ok_or_else(|| anyhow!("不认识的直播间链接: {url}"))?;
+    let seconds: Option<u64> = opt(args, "--seconds").and_then(|s| s.parse().ok());
+    let mut sink: Box<dyn std::io::Write> = match opt(args, "--out") {
+        Some(p) => Box::new(std::fs::File::create(&p)?),
+        None => Box::new(std::io::stdout()),
+    };
+
+    let opts = DmOpts { seconds, stop: None };
+    let mut n = 0u64;
+    studio_danmaku::watch_bili(&room, &opts, |e: &Event| {
+        n += 1;
+        if let Ok(line) = serde_json::to_string(e) {
+            let _ = writeln!(sink, "{line}");
+        }
+        // 人眼看的视图走 stderr，stdout 保持纯 jsonl 可管道
+        match e.kind {
+            Kind::Chat => eprintln!("[聊] {}: {}", e.user, e.text),
+            Kind::Gift => eprintln!("[礼] {} {} ¥{:.1}", e.user, e.text, e.price),
+            Kind::SuperChat => eprintln!("[SC ¥{:.0}] {}: {}", e.price, e.user, e.text),
+            Kind::Guard => eprintln!("[舰] {} {}", e.user, e.text),
+            _ => {}
+        }
+        true
+    })?;
+    let _ = sink.flush();
+    eprintln!("共收到 {n} 条");
+    Ok(())
+}
+
+/// live.bilibili.com/123456 → "123456"
+fn room_number(url: &str) -> Option<String> {
+    let tail = url.split("live.bilibili.com/").nth(1)?;
+    let digits: String = tail.chars().take_while(|c| c.is_ascii_digit()).collect();
+    (!digits.is_empty()).then_some(digits)
 }
 
 fn download_one(
@@ -388,6 +493,7 @@ const USAGE: &str = "\
   studio probe <直播间URL>                                查一次状态
   studio douyin <直播间URL> [--signer URL]                抖音：走签名宿主查一次状态 + 流地址
   studio watch <直播间URL> [--root DIR] [--interval 秒]    哨兵轮询 + 录制（断流自动续录）
+  studio danmaku <直播间URL> [--seconds N] [--out 文件]    弹幕实时采集（B 站）
   studio collect <URL> [--limit N] [--download DIR]       内容采集：作品列表 / 下载
                         [--engine auto|http-chunk|ytdlp] [--json] [--signer URL]
   studio mod list                                         列模块与许可证状态";

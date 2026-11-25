@@ -2,7 +2,7 @@
 
 自媒体工作台。四件事：哨兵监听 → 内容抓取 → 分析分发 → 运营决策。
 
-**当前状态：可跑的 macOS 版工具箱 v0.4。** 本地 Web GUI + 多房间哨兵 + 自动录制 + 模块格子 + 许可证闸门，
+**当前状态：可跑的 macOS 版工具箱 v0.5。** 本地 Web GUI + 多房间哨兵 + 自动录制 + 实时弹幕 + 模块格子 + 许可证闸门，
 外加**签名宿主**（WKWebView 跑平台自己的 JS，页面内发请求）和**抖音通道**——抖音已能查到开播状态、
 拿到流地址并真的录下来。
 
@@ -37,7 +37,9 @@ crates/host          房间列表持久化 + 多房间哨兵 + 产物索引 + �
 crates/web           本地 Web GUI（内嵌单页，不依赖 node/前端构建）
 crates/channel-douyin 抖音通道（借道签名宿主，本地不拼签名/不拼 Cookie）
 crates/signer        签名宿主：WKWebView + JavaScriptCore，页面内 eval/sign/fetch/cookies
-crates/cli           studio gui | probe | watch | douyin | mod
+crates/danmaku       弹幕采集（B 站 WS 长连接，手写 RFC6455 + 封包解析）
+crates/dl            可插拔下载引擎（http-chunk 内置 / yt-dlp 外部）
+crates/cli           studio gui | probe | watch | danmaku | collect | douyin | mod
 modules/*/module.json  模块清单（带 license，供闸门检查）
 ```
 
@@ -157,6 +159,41 @@ STUDIO_SIGNER=http://127.0.0.1:7790 \
 实测：B 站 77 万在线房间录 70s → 5.0MB mkv，h264+aac，ffprobe 时长对得上；Ctrl-C 后 ffmpeg 自己退，
 不留孤儿进程（stdin 管道当生命线）。
 
+## 弹幕采集（B 站，v0.5）
+
+B 站弹幕走 WebSocket 长连接。这台机器离线、缓存里没有 tokio / tungstenite，所以 RFC6455 握手、
+掩码帧、B 站 16 字节封包、zlib 解包全部手写（`crates/danmaku`）。
+
+```sh
+# 单房间抓 60 秒，stdout 是纯 jsonl（人眼视图走 stderr）
+./target/debug/studio danmaku https://live.bilibili.com/545068 --seconds 60 --out dm.jsonl
+
+# 哨兵里自动开：开播建 session 后，B 站房间同时抓弹幕 → <session>/danmaku.jsonl
+./target/debug/studio watch https://live.bilibili.com/545068
+```
+
+事件只有五类（`type` 字段）：`chat` / `gift` / `super_chat` / `guard` / `enter` / `like`。
+人气值变动、在线榜、进场特效这些高频噪音直接丢——两小时直播几十万行全是噪音，运营决策用不上。
+
+```json
+{"ts":1795585915,"type":"chat","uid":3461565214886148,"user":"月藏雾I","text":"好猛的妮蔻","price":0.0,"medal":"德云色"}
+```
+
+四个坑（都是实测踩出来的，不是猜的）：
+
+1. **`getDanmuInfo` 必须 wbi 签名 + buvid cookie**。不带 `w_rid` 一律 `-352 风控校验失败`，
+   看起来像 IP 被封，其实只是没签名。签名逻辑抽到了 `crates/channel-bili/src/wbi.rs`，两边共用。
+2. **`host_list` 有 6 个 CDN，必须按序试**，并且要等到 `op=8` 且 `code=0` 才算真连上——
+   「连上了但一句话都没有」如果不校验鉴权回复，根本没法定位。
+3. **不能一字节一字节读帧**。整块 16KB 读再逐帧切；否则热门房间一秒几百个包，接收窗口塞死，
+   后面全是延迟。
+4. **protover=3 是 brotli**，本机没有依赖，遇到明确报错（含 "brotli" 字样），不静默丢包。
+
+一个已知限制：**未登录（uid=0）会被平台打码采样**——用户名变成 `高***`，`uid` 为 0，
+条数明显少于真实弹幕（实测德云色 43 万在线房间 40s 只有 6 条）。要完整弹幕得带登录 cookie。
+
+抖音弹幕没做：需要 protobuf 解析 + 弹幕服的签名握手，跟 B 站不是一套。
+
 ## 内容爬取（抖音，v0.3）
 
 ```sh
@@ -178,8 +215,9 @@ STUDIO_SIGNER=http://127.0.0.1:7790 \
 
 ## 还没做
 
-- 弹幕：两家开源（YunX / 江湖工具箱）都没有直播弹幕，要自研长连接（B 站 WS + 抖音 WS protobuf）
+- 抖音弹幕：B 站已通（`crates/danmaku`）；抖音要 protobuf + 弹幕服签名握手，另起一路
 - B 站空间列表走 wbi 签名，本机 IP 已被计数（-352 / -799）：单作品必达，主页列表要换 IP 或带登录 cookie
+- B 站弹幕未登录会被打码/采样（`高***`、uid=0）：要全量得接登录态
 - 搜索接口要登录态（`status_code 2483`），需要接登录
 - 作品下载：可整段外包 Douyin_TikTok_Download_API（Apache-2.0，REST + MCP + Docker）
 - 分析 / 分发 / 看板
