@@ -2,6 +2,25 @@
 
 本文件记录每个版本「能干什么」，不记录「改了什么代码」——能力边界才是版本号的含义。
 
+## v0.4 — 两个插件 × 两个平台（直播采集 + 直接内容采集）
+
+框架不变，把两个插件真的做出来，各覆盖抖音 / B 站：
+
+- **`live-capture`（哨兵 + 录制）**：`studio watch <直播间>` 两平台通用。开播建 session、
+  `stats.jsonl` 记在线人数、`video/part_%04d.mkv` 分段录。录制加了三层保活：
+  ffmpeg `-reconnect*`（传输层）→ Supervisor 子进程退出即**重新 resolve 地址**续录（退避 1→30s）
+  → 段号连续。实测 B 站 147k 在线房间 70s → 5.0MB，h264+aac 可播。
+  顺手修了个真事故：`-nostdin` 会让 ffmpeg 在父进程死后继续写盘，改成 stdin 管道当生命线，
+  Ctrl-C 时管道关闭 → ffmpeg EOF 自退（实测无残留）。
+- **`content-collect`（作品 + 下载）**：`studio collect <URL>` 看域名自动选通道。
+  B 站：单作品走 view + playurl（wbi 空间列表已实现，但本机 IP 被风控 -352，见 README）；
+  抖音：复用 v0.3 作品列表，并补了「页面 ready 才发请求」——loading 状态下页面内 fetch 直接
+  `Load failed`。实测 `--download` 三条落到磁盘，ffprobe 时长与接口一致。
+- **可插拔下载引擎**：`studio-dl` crate。`http-chunk`（Range 探测总长、8MiB 分片、4 线程、
+  `.part` 目录对账续传、合并后校验长度再原子改名）与 `yt-dlp`（外部进程）二选一，
+  `--engine auto|http-chunk|ytdlp`；缺件明确报错不降级。实测 B 站 213s 作品 → 50MB，ffprobe 212.3s。
+- **模块清单**：新增 `modules/live-capture`、`modules/content-collect`，`studio mod list` 全绿。
+
 ## v0.3 — 抖音内容爬取（作品列表 + 下载）与网络旁听
 
 - **内容爬取 `studio douyin posts <主页URL|sec_uid> [--limit N] [--download DIR]`**：

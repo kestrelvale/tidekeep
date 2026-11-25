@@ -2,7 +2,7 @@
 
 自媒体工作台。四件事：哨兵监听 → 内容抓取 → 分析分发 → 运营决策。
 
-**当前状态：可跑的 macOS 版工具箱 v0.2。** 本地 Web GUI + 多房间哨兵 + 自动录制 + 模块格子 + 许可证闸门，
+**当前状态：可跑的 macOS 版工具箱 v0.4。** 本地 Web GUI + 多房间哨兵 + 自动录制 + 模块格子 + 许可证闸门，
 外加**签名宿主**（WKWebView 跑平台自己的 JS，页面内发请求）和**抖音通道**——抖音已能查到开播状态、
 拿到流地址并真的录下来。
 
@@ -127,6 +127,36 @@ fetch/XHR 钩子）。所以抖音通道的每一次请求都走 `POST /fetch`�
 STUDIO_SIGNER=http://127.0.0.1:7790 ./target/debug/studio douyin https://live.douyin.com/252427709285
 ```
 
+## 两个插件 × 两个平台（v0.4）
+
+框架按「插件竖切」，v0.4 先把两个插件做出来，平台各两家：
+
+| 插件 | 干什么 | 抖音 | B 站 |
+|---|---|---|---|
+| `live-capture` | 哨兵 → 开播建 session → 分段录制（断流续录） | ✓ | ✓ |
+| `content-collect` | 作品列表 + 整片下载 | ✓ | ✓ |
+
+```sh
+# 内容采集：一条命令通吃两平台（看 URL 自动选通道）
+./target/debug/studio collect https://www.bilibili.com/video/BV1GJ411x7h7
+./target/debug/studio collect https://space.bilibili.com/<mid> --limit 20 --download vods/
+STUDIO_SIGNER=http://127.0.0.1:7790 \
+  ./target/debug/studio collect https://www.douyin.com/user/<sec_uid> --limit 20 --download vods/
+
+# 选下载引擎：auto（默认，先内置分片再 yt-dlp）/ http-chunk / ytdlp
+./target/debug/studio collect <URL> --download vods/ --engine http-chunk
+```
+
+引擎清单写在 `modules/content-collect/module.json` 里：`http-chunk` 是内置（Range 分片 + 4 线程 +
+磁盘对账续传），`yt-dlp` 是外部可选（缺件时明确报「缺 yt-dlp」，不静默降级）。引擎只影响新任务。
+
+**直播侧没有引擎选择**：唯一执行体是 ffmpeg，给第二个选项是假选项。
+
+哨兵录制三层保活：ffmpeg 自带 `-reconnect`（传输层抖动）→ Supervisor 在子进程退出后重新
+**取地址**再起一段（地址会过期，复用旧地址是断流主因）→ 段号连续，整场仍是同一个 session 目录。
+实测：B 站 77 万在线房间录 70s → 5.0MB mkv，h264+aac，ffprobe 时长对得上；Ctrl-C 后 ffmpeg 自己退，
+不留孤儿进程（stdin 管道当生命线）。
+
 ## 内容爬取（抖音，v0.3）
 
 ```sh
@@ -148,7 +178,8 @@ STUDIO_SIGNER=http://127.0.0.1:7790 ./target/debug/studio douyin https://live.do
 
 ## 还没做
 
-- 弹幕：B 站走 blivedm（MIT）；抖音直播间弹幕要长连接，单独开 trait
+- 弹幕：两家开源（YunX / 江湖工具箱）都没有直播弹幕，要自研长连接（B 站 WS + 抖音 WS protobuf）
+- B 站空间列表走 wbi 签名，本机 IP 已被计数（-352 / -799）：单作品必达，主页列表要换 IP 或带登录 cookie
 - 搜索接口要登录态（`status_code 2483`），需要接登录
 - 作品下载：可整段外包 Douyin_TikTok_Download_API（Apache-2.0，REST + MCP + Docker）
 - 分析 / 分发 / 看板

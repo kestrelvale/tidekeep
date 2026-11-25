@@ -1,0 +1,10 @@
+{
+  "name": "live-capture",
+  "title": "直播视频采集（哨兵 + 录制）",
+  "license": "MIT",
+  "isolation": "subprocess",
+  "requires": ["channel-bili", "channel-douyin", "recorder", "ffmpeg"],
+  "provides": ["live-capture"],
+  "source": "自研；两平台哨兵轮询 → 开播建 session → Supervisor 起 ffmpeg 分段录；断流自动重取地址续录",
+  "notes": "直播侧不提供引擎选择：唯一执行体是 ffmpeg，给别的选项是假选项。"
+}

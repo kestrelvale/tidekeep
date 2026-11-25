@@ -1,0 +1,8 @@
+[package]
+name = "studio-dl"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+anyhow = { workspace = true }
+ureq = { workspace = true }

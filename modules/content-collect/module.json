@@ -1,0 +1,14 @@
+{
+  "name": "content-collect",
+  "title": "直接内容采集（作品 + 下载）",
+  "license": "MIT",
+  "isolation": "subprocess",
+  "requires": ["channel-bili", "channel-douyin"],
+  "optional": ["yt-dlp"],
+  "provides": ["content-collect"],
+  "engines": [
+    { "name": "http-chunk", "kind": "builtin", "requires": [], "default": true },
+    { "name": "yt-dlp", "kind": "external", "requires": ["yt-dlp"], "default": false }
+  ],
+  "source": "自研分片下载（Range/多线程/续传）+ yt-dlp 外部兜底；引擎按任务选，缺件明确报「缺 yt-dlp」不静默降级"
+}

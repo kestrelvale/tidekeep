@@ -14,5 +14,6 @@ channel-douyin = { workspace = true }
 recorder = { workspace = true }
 studio-host = { workspace = true }
 studio-web = { workspace = true }
+studio-dl = { workspace = true }
 serde_json = { workspace = true }
 anyhow = { workspace = true }

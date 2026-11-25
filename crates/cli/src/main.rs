@@ -1,10 +1,11 @@
 //! studio —— 哨兵 + 录制。
 //!
 //!   studio probe <url>                        查一次状态
-//!   studio watch <url> [--root DIR]           轮询；开播即建 session、起 ffmpeg 录制
+//!   studio watch <url> [--root DIR]           哨兵：开播即建 session、录制（断流自动续录）
+//!   studio collect <url> [--download DIR]     内容采集：作品列表 + 下载
 //!   studio mod list                           列已装模块 + 许可证闸门
 //!
-//! 还没做：弹幕（长连接）、作品下载、分析分发。
+//! 还没做：弹幕（长连接）、分析分发。
 
 use anyhow::anyhow;
 use channel_bili::BiliChannel;
@@ -13,7 +14,9 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::thread::sleep;
 use std::time::Duration;
-use studio_core::{store, Channel};
+use std::sync::Arc;
+use studio_core::{store, Channel, Collector, Content};
+use studio_dl::{EngineKind, Job};
 
 fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -45,6 +48,10 @@ fn main() -> anyhow::Result<()> {
         return douyin_cmd(&args);
     }
 
+    if cmd == "collect" {
+        return collect_cmd(&args);
+    }
+
     let url = args.get(1).ok_or_else(|| anyhow!("缺少直播间 URL\n{USAGE}"))?;
 
     // 抖音通道自己不发请求，靠签名宿主在页面里发（风控只认浏览器里的身份）
@@ -55,7 +62,7 @@ fn main() -> anyhow::Result<()> {
             let root = opt(&args, "--root").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("sessions"));
             let interval: u64 = opt(&args, "--interval").and_then(|s| s.parse().ok()).unwrap_or(60);
             let record = !args.iter().any(|a| a == "--no-record");
-            return watch(&ch, &room, &root, interval, record);
+            return watch(Arc::new(ch), room, &root, interval, record);
         }
         let room = ch.resolve(url)?;
         let state = ch.probe(&room)?;
@@ -81,7 +88,7 @@ fn main() -> anyhow::Result<()> {
             let root = opt(&args, "--root").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("sessions"));
             let interval: u64 = opt(&args, "--interval").and_then(|s| s.parse().ok()).unwrap_or(60);
             let record = !args.iter().any(|a| a == "--no-record");
-            watch(&ch, &room, &root, interval, record)?;
+            watch(Arc::new(ch), room, &root, interval, record)?;
         }
         other => return Err(anyhow!("未知命令: {other}\n{USAGE}")),
     }
@@ -135,7 +142,7 @@ fn douyin_cmd(args: &[String]) -> anyhow::Result<()> {
         let root = opt(args, "--root").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("sessions"));
         let interval: u64 = opt(args, "--interval").and_then(|s| s.parse().ok()).unwrap_or(60);
         let record = !args.iter().any(|a| a == "--no-record");
-        return watch(&ch, &room, &root, interval, record);
+        return watch(Arc::new(ch), room, &root, interval, record);
     }
 
     let state = ch.probe(&room)?;
@@ -152,11 +159,11 @@ fn opt(args: &[String], name: &str) -> Option<String> {
     args.get(i + 1).cloned()
 }
 
-/// 哨兵主循环。只做一件事：把「未开播 → 开播」变成新 session 目录 + 一个 ffmpeg 子进程。
-/// 进程重启后再跑同一个房间，`store::open` 用开播时间当目录名，接着写就是续跑。
+/// 哨兵主循环。三件事：把「未开播 → 开播」变成新 session 目录；把录制交给 Supervisor
+/// （它自己负责断流续录、重取地址）；把每次探测写进 stats.jsonl。
 fn watch(
-    ch: &dyn Channel,
-    room: &studio_core::Room,
+    ch: Arc<dyn Channel>,
+    room: studio_core::Room,
     root: &Path,
     interval: u64,
     record: bool,
@@ -165,11 +172,11 @@ fn watch(
 
     let cfg = recorder::RecorderConfig::default();
     let mut session: Option<store::Session> = None;
-    let mut rec: Option<recorder::Recording> = None;
+    let mut sup: Option<recorder::Supervisor> = None;
     let mut was_live = false;
 
     loop {
-        let state = match ch.probe(room) {
+        let state = match ch.probe(&room) {
             Ok(s) => s,
             Err(e) => {
                 // 一次探测失败不该杀掉哨兵，否则网络抖一下就丢一整场
@@ -181,36 +188,31 @@ fn watch(
 
         if state.live && !was_live {
             let started_at = state.started_at.unwrap_or_else(now);
-            let s = store::open(root, room, &state, started_at)?;
+            let s = store::open(root, &room, &state, started_at)?;
             println!("[{}] 开播 → {}", now(), s.dir.display());
             println!("[{}] 标题: {}", now(), state.title.as_deref().unwrap_or("-"));
 
             if record {
-                match ch.stream(room) {
-                    Ok(Some(src)) => match recorder::start(&src, &s.dir.join("video"), &cfg) {
-                        Ok(r) => {
-                            println!("[{}] 录制中 pid={} → video/", now(), r.pid());
-                            rec = Some(r);
-                        }
-                        Err(e) => eprintln!("[{}] 录制起不来: {e}", now()),
-                    },
-                    Ok(None) => println!("[{}] 取不到流，本场不录", now()),
-                    Err(e) => eprintln!("[{}] 取流失败: {e}", now()),
+                let video_dir = s.dir.join("video");
+                let (c, r) = (ch.clone(), room.clone());
+                match recorder::Supervisor::spawn(video_dir.clone(), cfg.clone(), move || c.stream(&r)) {
+                    Ok(v) => {
+                        println!("[{}] 录制中（supervisor 保活）→ video/", now());
+                        sup = Some(v);
+                    }
+                    Err(e) => eprintln!("[{}] 录制起不来: {e}", now()),
                 }
             }
             session = Some(s);
         } else if !state.live && was_live {
             println!("[{}] 下播", now());
-            if let Some(r) = rec.take() {
-                match r.stop(&cfg) {
-                    Ok(kept) => println!("[{}] 收尾：保留 {} 段", now(), kept.len()),
-                    Err(e) => eprintln!("[{}] 收尾失败: {e}", now()),
-                }
-            } else {
+            if let Some(v) = sup.take() {
+                let n = v.restarts.load(std::sync::atomic::Ordering::SeqCst);
+                v.stop()?;
+                println!("[{}] 收尾完成（本场重连 {n} 次）", now());
+            } else if let Some(s) = &session {
                 // 没在录也要清一次历史残段（上次异常退出留下的）
-                if let Some(s) = &session {
-                    let _ = recorder::prune(&s.dir.join("video"), cfg.extension, &cfg);
-                }
+                let _ = recorder::prune(&s.dir.join("video"), cfg.extension, &cfg);
             }
             session = None;
         }
@@ -222,7 +224,7 @@ fn watch(
             print!(
                 "\r在线 {:>8}  录制:{}  {}   ",
                 state.online_count.map(|n| n.to_string()).unwrap_or_else(|| "-".into()),
-                if rec.is_some() { "是" } else { "否" },
+                if sup.is_some() { "是" } else { "否" },
                 state.title.as_deref().unwrap_or("")
             );
             std::io::stdout().flush()?;
@@ -231,6 +233,105 @@ fn watch(
         was_live = state.live;
         sleep(Duration::from_secs(interval));
     }
+}
+
+/// 内容采集：作品列表 → 可选下载。下载走可插拔引擎（默认 auto：先内置分片，再 yt-dlp）。
+fn collect_cmd(args: &[String]) -> anyhow::Result<()> {
+    let url = args.get(1).ok_or_else(|| anyhow!("用法: studio collect <主页URL|作品URL> [--limit N] [--download DIR] [--engine auto|http-chunk|ytdlp]"))?;
+    let limit: usize = opt(args, "--limit").and_then(|s| s.parse().ok()).unwrap_or(20);
+    let engine: EngineKind = opt(args, "--engine").as_deref().unwrap_or("auto").parse()?;
+    let as_json = args.iter().any(|a| a == "--json");
+
+    let collector: Box<dyn Collector> = if url.contains("douyin.com") {
+        Box::new(DouyinChannel::new(signer_base(args)))
+    } else {
+        Box::new(BiliChannel::new())
+    };
+
+    let items = collector.collect(url, limit)?;
+    if items.is_empty() {
+        println!("没取到作品（可能要登录，或链接不是主页/作品页）");
+        return Ok(());
+    }
+    if as_json {
+        println!("{}", serde_json::to_string_pretty(&items)?);
+    } else {
+        println!("{:<22} {:<10} {:<8} {:>9} {:>8} {}", "id", "时长", "点赞", "播放", "发布", "标题");
+        for c in &items {
+            println!(
+                "{:<22} {:<10} {:<8} {:>9} {:>8} {}",
+                c.id,
+                format!("{}s", c.duration_ms / 1000),
+                c.like,
+                if c.play > 0 { c.play.to_string() } else { "-".into() },
+                fmt_time(c.created_at),
+                c.title.chars().take(30).collect::<String>()
+            );
+        }
+        println!("共 {} 条", items.len());
+    }
+
+    if let Some(dir) = opt(args, "--download") {
+        let dir = PathBuf::from(dir);
+        std::fs::create_dir_all(&dir)?;
+        let (mut ok, mut skip) = (0, 0);
+        for c in &items {
+            match download_one(&*collector, c, &dir, engine) {
+                Ok(Some(p)) => {
+                    ok += 1;
+                    println!("✓ {} → {}", c.id, p.display());
+                }
+                Ok(None) => {
+                    skip += 1;
+                    eprintln!("跳过 {}（没有直链，可能图文或需登录）", c.id);
+                }
+                Err(e) => eprintln!("✗ {}: {e:#}", c.id),
+            }
+        }
+        println!("下载完成：成功 {ok}，跳过 {skip}，失败 {}，目录 {}", items.len() - ok - skip, dir.display());
+    }
+    Ok(())
+}
+
+fn download_one(
+    ch: &dyn Collector,
+    c: &Content,
+    dir: &Path,
+    engine: EngineKind,
+) -> anyhow::Result<Option<PathBuf>> {
+    let Some(src) = ch.direct(c)? else { return Ok(None) };
+    let dest = dir.join(format!("{}.mp4", c.id));
+    let job = Job::new(c.id.clone(), src.url, dest).with_headers(src.headers);
+    Ok(Some(studio_dl::download(&job, engine)?))
+}
+
+fn fmt_time(ts: i64) -> String {
+    if ts <= 0 {
+        return "-".into();
+    }
+    // 只打印日期，避免为这一处引时间库
+    let days = ts / 86400;
+    let (mut y, mut d) = (1970i64, days);
+    loop {
+        let leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+        let len = if leap { 366 } else { 365 };
+        if d < len {
+            break;
+        }
+        d -= len;
+        y += 1;
+    }
+    let leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+    let months = [31, if leap { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    let (mut m, mut dd) = (0, d + 1);
+    for (i, l) in months.iter().enumerate() {
+        if dd <= *l {
+            m = i + 1;
+            break;
+        }
+        dd -= l;
+    }
+    format!("{y:04}-{m:02}-{dd:02}")
 }
 
 /// 模块清单 + 许可证闸门。读 modules/*/module.json，逻辑在 studio-host 里，
@@ -286,5 +387,7 @@ const USAGE: &str = "\
   studio gui [--port 7788] [--root DIR] [--interval 秒]   开本地界面（哨兵 + 录制 + 模块）
   studio probe <直播间URL>                                查一次状态
   studio douyin <直播间URL> [--signer URL]                抖音：走签名宿主查一次状态 + 流地址
-  studio watch <直播间URL> [--root DIR] [--interval 秒]    命令行轮询 + 录制
+  studio watch <直播间URL> [--root DIR] [--interval 秒]    哨兵轮询 + 录制（断流自动续录）
+  studio collect <URL> [--limit N] [--download DIR]       内容采集：作品列表 / 下载
+                        [--engine auto|http-chunk|ytdlp] [--json] [--signer URL]
   studio mod list                                         列模块与许可证状态";

@@ -1,0 +1,12 @@
+# #US 字面量堆（DNGuard 未清除，方法体加密仍可读）— 江湖工具箱Run.exe, 11 条
+/
+cache_
+/Upload/UpgradeExe/
+Run：
+异常提示：
+更新失败，请关闭正在打开程序后在进行更新，否则无法覆盖原文件！
+更新失败,网络原因！
+暗装提示，反编译或者OD在往深入，会有暗装，如果连暗装都不懂，不要尝试，你是虚拟机又如何。  --52pj  by 老江湖
+江湖工具箱.exe
+http://api.jianghudata.com
+LJHDemo.Properties.Resources

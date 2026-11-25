@@ -8,7 +8,7 @@
 use anyhow::{anyhow, bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use studio_core::{now_secs, Channel, Platform, Room, RoomState, StreamSource};
+use studio_core::{now_secs, Channel, Collector, Content, Platform, Room, RoomState, StreamSource};
 
 /// 直播站与主站的签名入口不一样，按域切换页面：跨域 fetch 会被浏览器拦。
 const LIVE_ORIGIN: &str = "https://live.douyin.com";
@@ -39,8 +39,8 @@ impl SignerClient {
         Ok(v)
     }
 
-    /// 页面停在哪个域；用于判断要不要先跳转。
-    pub fn current_href(&self) -> Result<String> {
+    /// 页面状态（href / ready / title）。探测一律走 GET，POST 只认 /fetch 这类写操作。
+    pub fn page_state(&self) -> Result<Value> {
         let url = format!("{}/probe", self.base);
         let v: Value = ureq::get(&url)
             .timeout(std::time::Duration::from_secs(60))
@@ -48,12 +48,26 @@ impl SignerClient {
             .context("签名宿主不可达")?
             .into_json()
             .context("签名宿主回了非 JSON")?;
-        Ok(v
-            .get("value")
-            .and_then(|x| x.get("href"))
+        Ok(v.get("value").cloned().unwrap_or(Value::Null))
+    }
+
+    /// 页面停在哪个域；用于判断要不要先跳转。
+    pub fn current_href(&self) -> Result<String> {
+        Ok(self
+            .page_state()?
+            .get("href")
             .and_then(|x| x.as_str())
             .unwrap_or_default()
             .to_string())
+    }
+
+    fn page_ready(&self) -> Result<bool> {
+        Ok(self
+            .page_state()?
+            .get("ready")
+            .and_then(|x| x.as_str())
+            .map(|r| r == "complete")
+            .unwrap_or(false))
     }
 
     /// 确保页面停在某个域上。抖音会把人从 live 站送走，所以每次请求前都确认。
@@ -65,7 +79,14 @@ impl SignerClient {
         if v.get("ok").and_then(|x| x.as_bool()) != Some(true) {
             bail!("跳转 {origin} 失败：{v}");
         }
-        Ok(())
+        // 页面还在 loading 时发 fetch 会直接 "Load failed"：必须等 complete。
+        for _ in 0..60 {
+            if self.page_ready()? {
+                return Ok(());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(500));
+        }
+        bail!("等 {origin} 加载完成超时（30s）")
     }
 
     /// 在页面里发请求，返回响应体解析后的 JSON。
@@ -483,5 +504,88 @@ fn parse_post(item: &Value) -> Post {
         share: pick(&stat, "share_count"),
         collect: pick(&stat, "collect_count"),
         is_top: item.get("is_top").and_then(|x| x.as_i64()).unwrap_or(0) == 1,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 内容采集适配：Post（平台形状）→ Content（内核形状）
+// ---------------------------------------------------------------------------
+
+fn content_of(p: &Post) -> Content {
+    let mut c = Content::new(Platform::Douyin, p.aweme_id.clone());
+    c.title = p.desc.clone();
+    c.created_at = p.create_time;
+    c.duration_ms = p.duration_ms;
+    c.play_url = p.play_url.clone();
+    c.cover = p.cover.clone();
+    c.like = p.digg;
+    c.comment = p.comment;
+    c.share = p.share;
+    c.collect = p.collect;
+    c
+}
+
+impl Collector for DouyinChannel {
+    fn platform(&self) -> Platform {
+        Platform::Douyin
+    }
+
+    fn collect(&self, input: &str, limit: usize) -> Result<Vec<Content>> {
+        Ok(self.posts(input, limit)?.iter().map(content_of).collect())
+    }
+
+    fn direct(&self, content: &Content) -> Result<Option<StreamSource>> {
+        // 抖音作品直链不需要签名也不需要 cookie：douyinvod CDN 只认 UA + Referer
+        Ok(content.play_url.as_ref().map(|u| StreamSource {
+            url: u.clone(),
+            headers: vec![
+                ("User-Agent".into(), UA_MOBILE_WEB.into()),
+                ("Referer".into(), format!("{WWW_ORIGIN}/")),
+            ],
+        }))
+    }
+}
+
+#[cfg(test)]
+mod collect_tests {
+    use super::*;
+
+    fn post() -> Post {
+        Post {
+            aweme_id: "7689039509728960933".into(),
+            desc: "标题".into(),
+            create_time: 1790244019,
+            duration_ms: 15019,
+            play_url: Some("https://v26-webf.douyinvod.com/x.mp4".into()),
+            cover: None,
+            digg: 443,
+            comment: 192,
+            share: 60,
+            collect: 102,
+            is_top: true,
+        }
+    }
+
+    #[test]
+    fn content_maps_all_stat_fields() {
+        let c = content_of(&post());
+        assert_eq!(c.platform, Platform::Douyin);
+        assert_eq!(c.id, "7689039509728960933");
+        assert_eq!(c.duration_ms, 15019);
+        assert_eq!((c.like, c.comment, c.share, c.collect), (443, 192, 60, 102));
+        assert!(c.play_url.is_some());
+    }
+
+    #[test]
+    fn direct_carries_ua_and_referer_headers() {
+        let ch = DouyinChannel::new("http://127.0.0.1:1");
+        let src = ch.direct(&content_of(&post())).unwrap().expect("有 play_url 就该有直链");
+        assert!(src.url.starts_with("https://"));
+        let keys: Vec<&str> = src.headers.iter().map(|(k, _)| k.as_str()).collect();
+        assert_eq!(keys, vec!["User-Agent", "Referer"]);
+        // 没有 play_url（图文）不报错，返回 None
+        let mut p = post();
+        p.play_url = None;
+        assert!(ch.direct(&content_of(&p)).unwrap().is_none());
     }
 }

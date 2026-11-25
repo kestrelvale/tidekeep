@@ -98,3 +98,71 @@ pub trait Channel: Send + Sync {
     /// Room → 可录流地址。未开播返回 None（不是错误）。
     fn stream(&self, room: &Room) -> anyhow::Result<Option<StreamSource>>;
 }
+
+// ---------------------------------------------------------------------------
+// 内容采集（第二类插件：直接内容采集）
+//
+// 和 Channel 分开的第二个 trait：Channel 是「一直会变的直播状态」，Collector 是
+// 「一次取完的作品列表」。两者的失败语义、限速方式、调用节奏都不同，硬塞进一个
+// trait 会让两边都变丑（同 dl-vod / dl-live 分开的理由）。
+// ---------------------------------------------------------------------------
+
+/// 一条作品/视频。字段是各平台的最小公约数，平台私有字段不进这里。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Content {
+    pub platform: Platform,
+    /// 平台内稳定 ID（B 站 bvid、抖音 aweme_id）。落盘文件名用它。
+    pub id: String,
+    #[serde(default)]
+    pub title: String,
+    /// 发布时间（unix 秒），未知为 0
+    #[serde(default)]
+    pub created_at: i64,
+    #[serde(default)]
+    pub duration_ms: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub play_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cover: Option<String>,
+    #[serde(default)]
+    pub play: u64,
+    #[serde(default)]
+    pub like: u64,
+    #[serde(default)]
+    pub comment: u64,
+    #[serde(default)]
+    pub share: u64,
+    #[serde(default)]
+    pub collect: u64,
+}
+
+impl Content {
+    pub fn new(platform: Platform, id: impl Into<String>) -> Self {
+        Self {
+            platform,
+            id: id.into(),
+            title: String::new(),
+            created_at: 0,
+            duration_ms: 0,
+            play_url: None,
+            cover: None,
+            play: 0,
+            like: 0,
+            comment: 0,
+            share: 0,
+            collect: 0,
+        }
+    }
+}
+
+/// 内容采集通道。输入可以是作者主页 / 合集 / 单个作品链接。
+pub trait Collector: Send + Sync {
+    fn platform(&self) -> Platform;
+
+    /// 拉取最多 `limit` 条。返回顺序按平台默认（一般新→旧）。
+    fn collect(&self, input: &str, limit: usize) -> anyhow::Result<Vec<Content>>;
+
+    /// 取可下载直链。有些平台列表接口不给直链，需要再请求一次（B 站要 cid）。
+    /// 给不出（图文/需要登录）返回 None，不是错误。
+    fn direct(&self, content: &Content) -> anyhow::Result<Option<StreamSource>>;
+}

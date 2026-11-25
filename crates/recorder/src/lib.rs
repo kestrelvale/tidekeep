@@ -27,11 +27,19 @@ pub struct RecorderConfig {
     pub extension: &'static str,
     /// 拉流超时（秒）。直播流卡住时 ffmpeg 要能自己退，否则一直挂着占文件
     pub read_timeout_secs: u64,
+    /// HTTP 源自动重连（`-reconnect*`）。对 flv/m3u8 有效，对本地文件无意义。
+    pub reconnect: bool,
 }
 
 impl Default for RecorderConfig {
     fn default() -> Self {
-        Self { segment_secs: 1800, min_valid_secs: 25.0, extension: "mkv", read_timeout_secs: 30 }
+        Self {
+            segment_secs: 1800,
+            min_valid_secs: 25.0,
+            extension: "mkv",
+            read_timeout_secs: 30,
+            reconnect: true,
+        }
     }
 }
 
@@ -52,12 +60,25 @@ pub fn start(src: &StreamSource, dir: &Path, cfg: &RecorderConfig) -> Result<Rec
     };
 
     let mut cmd = Command::new("ffmpeg");
+    // 故意不加 -nostdin、故意把 stdin 接成管道：这条管道是给父进程的"生命线"。
+    // 本进程被 Ctrl-C / kill 掉时管道写端关闭 → ffmpeg 读到 EOF 自己退，
+    // 不然会留下一个没人管的 ffmpeg 一直往磁盘里写（实测会一直写）。
     cmd.arg("-hide_banner")
-        .arg("-nostdin")
         .arg("-loglevel")
         .arg("error")
         .arg("-rw_timeout")
         .arg((cfg.read_timeout_secs * 1_000_000).to_string());
+
+    // 第一层保活（传输层）：让 ffmpeg 自己扛小幅网络抖动，不用我们拉进程。
+    // 只对 http(s) 有意义；本地文件/管道加了会报参数不支持。
+    if cfg.reconnect && (src.url.starts_with("http://") || src.url.starts_with("https://")) {
+        cmd.arg("-reconnect")
+            .arg("1")
+            .arg("-reconnect_streamed")
+            .arg("1")
+            .arg("-reconnect_delay_max")
+            .arg("5");
+    }
 
     if !src.headers.is_empty() {
         cmd.arg("-headers").arg(format_headers(&src.headers));
@@ -79,7 +100,7 @@ pub fn start(src: &StreamSource, dir: &Path, cfg: &RecorderConfig) -> Result<Rec
         .arg("-reset_timestamps")
         .arg("1")
         .arg(dir.join(format!("{PREFIX}_%04d.{}", cfg.extension)))
-        .stdin(Stdio::null())
+        .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::piped());
 
@@ -93,6 +114,11 @@ pub fn start(src: &StreamSource, dir: &Path, cfg: &RecorderConfig) -> Result<Rec
 impl Recording {
     pub fn pid(&self) -> u32 {
         self.child.id()
+    }
+
+    /// 非阻塞看子进程是否已退出。退出 ≠ 出错（直播断流 ffmpeg 也会退）。
+    pub fn try_wait(&mut self) -> Result<Option<std::process::ExitStatus>> {
+        self.child.try_wait().context("try_wait 失败")
     }
 
     /// 收尾：先发 SIGINT 让 ffmpeg 正常写完最后一段，等不到再硬杀。
@@ -264,5 +290,177 @@ mod tests {
         assert_eq!(next_index(&out, "mkv"), kept.len());
 
         fs::remove_dir_all(&tmp).unwrap();
+    }
+}
+
+
+// ---------------------------------------------------------------------------
+// Supervisor：第三层保活（进程层/地址层）。
+//
+// 分工：ffmpeg 自己处理传输层抖动（-reconnect），Supervisor 处理「ffmpeg 已经退了」
+// 这件事——不管是断流、超时还是地址过期，都重新 resolve 一次地址再起一个新的，
+// 段号接着往后写，所以整场直播在磁盘上还是同一个 session 目录、连续的 part 序列。
+// ---------------------------------------------------------------------------
+
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Arc;
+
+pub struct Supervisor {
+    pub dir: PathBuf,
+    stop: Arc<AtomicBool>,
+    /// 已经重连过几次（含正常断流）。运维用来判断这一场稳不稳。
+    pub restarts: Arc<AtomicU64>,
+    handle: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Supervisor {
+    /// `resolve` 每次都要拿**新鲜**地址：直播地址会过期，复用旧地址是断流主因。
+    pub fn spawn<F>(dir: PathBuf, cfg: RecorderConfig, resolve: F) -> Result<Self>
+    where
+        F: Fn() -> Result<Option<StreamSource>> + Send + 'static,
+    {
+        fs::create_dir_all(&dir).with_context(|| format!("建目录失败: {}", dir.display()))?;
+        let stop = Arc::new(AtomicBool::new(false));
+        let restarts = Arc::new(AtomicU64::new(0));
+        let handle = {
+            let (dir, stop, restarts) = (dir.clone(), stop.clone(), restarts.clone());
+            std::thread::Builder::new()
+                .name("recorder-supervisor".into())
+                .spawn(move || supervise_loop(dir, cfg, resolve, stop, restarts))
+                .context("起 supervisor 线程失败")?
+        };
+        Ok(Self { dir, stop, restarts, handle: Some(handle) })
+    }
+
+    /// 停录：置位 → 线程内对 ffmpeg 走正常收尾（SIGINT + prune）→ join。
+    pub fn stop(mut self) -> Result<()> {
+        self.stop.store(true, Ordering::SeqCst);
+        if let Some(h) = self.handle.take() {
+            let _ = h.join();
+        }
+        Ok(())
+    }
+}
+
+/// 可中断睡眠：返回 false 表示收到停止信号。
+fn sleep_interruptible(stop: &AtomicBool, secs: u64) -> bool {
+    for _ in 0..(secs * 10) {
+        if stop.load(Ordering::SeqCst) {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    !stop.load(Ordering::SeqCst)
+}
+
+fn supervise_loop<F>(
+    dir: PathBuf,
+    cfg: RecorderConfig,
+    resolve: F,
+    stop: Arc<AtomicBool>,
+    restarts: Arc<AtomicU64>,
+) where
+    F: Fn() -> Result<Option<StreamSource>>,
+{
+    let mut backoff = 1u64;
+    while !stop.load(Ordering::SeqCst) {
+        match resolve() {
+            Ok(Some(src)) => match start(&src, &dir, &cfg) {
+                Ok(mut rec) => {
+                    backoff = 1;
+                    eprintln!("录制开始 pid={} → {}", rec.pid(), dir.display());
+                    loop {
+                        std::thread::sleep(Duration::from_millis(500));
+                        if stop.load(Ordering::SeqCst) {
+                            let _ = rec.stop(&cfg);
+                            return;
+                        }
+                        match rec.try_wait() {
+                            Ok(Some(st)) => {
+                                eprintln!("录制子进程退出（{st}），准备续录第 {} 次", restarts.load(Ordering::SeqCst) + 1);
+                                break;
+                            }
+                            Ok(None) => {}
+                            Err(e) => {
+                                eprintln!("等子进程失败: {e:#}");
+                                break;
+                            }
+                        }
+                    }
+                    restarts.fetch_add(1, Ordering::SeqCst);
+                    if let Err(e) = prune(&dir, cfg.extension, &cfg) {
+                        eprintln!("清理废段失败: {e:#}");
+                    }
+                }
+                Err(e) => eprintln!("启动 ffmpeg 失败: {e:#}"),
+            },
+            Ok(None) => {
+                eprintln!("当前没开播，10s 后再试");
+                if !sleep_interruptible(&stop, 10) {
+                    return;
+                }
+                continue;
+            }
+            Err(e) => eprintln!("取流地址失败: {e:#}"),
+        }
+        if !sleep_interruptible(&stop, backoff) {
+            return;
+        }
+        backoff = (backoff * 2).min(30);
+    }
+}
+
+#[cfg(test)]
+mod supervisor_tests {
+    use super::*;
+
+    /// 端到端：源放完（=断流）后 Supervisor 必须重新取地址再录，
+    /// 并且拿到的是「新的 resolve 结果」而不是复用旧地址。
+    #[test]
+    fn relaunches_after_stream_ends() {
+        if Command::new("ffmpeg").arg("-version").output().is_err() {
+            eprintln!("跳过：没有 ffmpeg");
+            return;
+        }
+        let tmp = std::env::temp_dir().join(format!("sup-e2e-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+
+        let src = tmp.join("src.mp4");
+        let ok = Command::new("ffmpeg")
+            .args(["-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=duration=3:size=160x120:rate=10"])
+            .args(["-c:v", "mpeg4"])
+            .arg(&src)
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        assert!(ok, "造测试视频失败");
+
+        let out = tmp.join("out");
+        let cfg = RecorderConfig { segment_secs: 2, min_valid_secs: 0.5, ..Default::default() };
+        // 第一次给源文件，之后都"没开播" → 必须看到 restarts 涨到 1
+        let calls = Arc::new(AtomicU64::new(0));
+        let url = src.to_string_lossy().into_owned();
+        let c = calls.clone();
+        let sup = Supervisor::spawn(out.clone(), cfg, move || {
+            let n = c.fetch_add(1, Ordering::SeqCst);
+            Ok(if n == 0 { Some(StreamSource { url: url.clone(), headers: vec![] }) } else { None })
+        })
+        .unwrap();
+
+        let mut restarted = false;
+        for _ in 0..150 {
+            std::thread::sleep(Duration::from_millis(200));
+            // 关键是被"重新 resolve"了（restarts 涨 + resolve 被再次调用），
+            // 而不是只退出了子进程。
+            if sup.restarts.load(Ordering::SeqCst) >= 1 && calls.load(Ordering::SeqCst) >= 2 {
+                restarted = true;
+                break;
+            }
+        }
+        sup.stop().unwrap();
+        assert!(restarted, "子进程退出后应重新 resolve（restarts 未增长）");
+        assert!(calls.load(Ordering::SeqCst) >= 2, "resolve 至少被调两次");
+        let _ = fs::remove_dir_all(&tmp);
     }
 }
