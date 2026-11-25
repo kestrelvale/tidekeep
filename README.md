@@ -159,7 +159,7 @@ STUDIO_SIGNER=http://127.0.0.1:7790 \
 实测：B 站 77 万在线房间录 70s → 5.0MB mkv，h264+aac，ffprobe 时长对得上；Ctrl-C 后 ffmpeg 自己退，
 不留孤儿进程（stdin 管道当生命线）。
 
-## 弹幕采集（B 站，v0.5）
+## 弹幕采集（B 站 + 抖音，v0.5 / v0.7）
 
 B 站弹幕走 WebSocket 长连接。这台机器离线、缓存里没有 tokio / tungstenite，所以 RFC6455 握手、
 掩码帧、B 站 16 字节封包、zlib 解包全部手写（`crates/danmaku`）。
@@ -192,7 +192,30 @@ B 站弹幕走 WebSocket 长连接。这台机器离线、缓存里没有 tokio 
 一个已知限制：**未登录（uid=0）会被平台打码采样**——用户名变成 `高***`，`uid` 为 0，
 条数明显少于真实弹幕（实测德云色 43 万在线房间 40s 只有 6 条）。要完整弹幕得带登录 cookie。
 
-抖音弹幕没做：需要 protobuf 解析 + 弹幕服的签名握手，跟 B 站不是一套。
+### 抖音弹幕（v0.7）
+
+跟 B 站完全不是一套：`wss://webcast5-ws-web-hl.douyin.com/webcast/im/push/v2/`，
+帧是 `gzip(protobuf PushFrame → Response → Message[])`，每个包都要签名和回 ack。
+
+```sh
+./target/debug/studio danmaku https://live.douyin.com/884584565170 --seconds 30 --out dm.jsonl
+```
+
+1. **签名 `signature=frontierSign(md5(X-MS-STUB))`**：STUB 是逐字节固定的模板（room_id / user_unique_id
+   填进去），算法是 RC4 + 抖音自定义 base64 表。纯手写，并与 Python 参考实现对拍到字符串完全相同
+   （单测 `signature_matches_reference_implementation` 逐字符断言）。
+2. **protobuf 手写字段遍历**，不引入 prost（离线缓存里没有）：只要字段号对了，schema 增删字段不会
+   让整个解析炸掉。字段号不是猜的——对着 `douyin.proto` 核过：礼物 `user=7 / repeatCount=5 / gift=15`、
+   `GiftStruct.name=16 / diamondCount=12`，进场 `user=2`，点赞 `user=5 / count=2`。
+3. **必须回 ack**（`PushFrame{logId, payloadType=7}`），并且每 10s 发一次 WS ping 保活，否则服务端掐连接。
+4. **`user_unique_id` 从 ttwid 派生**（md5 取 19 位、以 7 开头、稳定），这样同一个身份反复连不会每次
+   换 ID 触发风控。
+
+实测（LA MER 直播间 884584565170，真实 room_id 7711859197545417507）：30s 收到 16 条，
+哨兵 `watch` 60s 收到 58 条弹幕 + 54MB 画面，弹幕与画面同目录。
+
+被丢弃的噪音（只打 DEBUG 日志）：`WebcastRoomStatsMessage`、`WebcastRoomUserSeqMessage`、
+`WebcastRoomRankMessage`、`WebcastLiveShoppingMessage`、`WebcastLiveEcomGeneralMessage` 等 10 类。
 
 ## 内容爬取（抖音，v0.3）
 
@@ -215,7 +238,6 @@ B 站弹幕走 WebSocket 长连接。这台机器离线、缓存里没有 tokio 
 
 ## 还没做
 
-- 抖音弹幕：B 站已通（`crates/danmaku`）；抖音要 protobuf + 弹幕服签名握手，另起一路
 - B 站空间列表走 wbi 签名，本机 IP 已被计数（-352 / -799）：单作品必达，主页列表要换 IP 或带登录 cookie
 - B 站弹幕未登录会被打码/采样（`高***`、uid=0）：要全量得接登录态
 - 搜索接口要登录态（`status_code 2483`），需要接登录

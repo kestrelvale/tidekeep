@@ -18,7 +18,8 @@ const K: [u32; 64] = [
     0x6fa87e4f, 0xfe2ce6e0, 0xa3014314, 0x4e0811a1, 0xf7537e82, 0xbd3af235, 0x2ad7d2bb, 0xeb86d391,
 ];
 
-pub fn md5_hex(input: &[u8]) -> String {
+/// 摘要本身。抖音拉流签名要拿 digest 的最后两个字节，光有十六进制字符串不够。
+pub fn md5_digest(input: &[u8]) -> [u8; 16] {
     let mut msg = input.to_vec();
     let bit_len = (input.len() as u64) * 8;
     msg.push(0x80);
@@ -57,11 +58,18 @@ pub fn md5_hex(input: &[u8]) -> String {
         d0 = d0.wrapping_add(d);
     }
 
+    let mut out = [0u8; 16];
+    for (i, v) in [a0, b0, c0, d0].into_iter().enumerate() {
+        out[i * 4..i * 4 + 4].copy_from_slice(&v.to_le_bytes());
+    }
+    out
+}
+
+pub fn md5_hex(input: &[u8]) -> String {
+    let d = md5_digest(input);
     let mut out = String::with_capacity(32);
-    for v in [a0, b0, c0, d0] {
-        for b in v.to_le_bytes() {
-            out.push_str(&format!("{b:02x}"));
-        }
+    for b in d {
+        out.push_str(&format!("{b:02x}"));
     }
     out
 }

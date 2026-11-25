@@ -235,9 +235,10 @@ fn watch_with_danmaku(
                 }
             }
             // 弹幕和视频同一个 session 目录：一场直播的所有证据（画面 + 弹幕 + 人气）落在同一处
-            if danmaku && room.platform == studio_core::Platform::Bilibili {
+            if danmaku {
                 let jsonl = s.dir.join("danmaku.jsonl");
                 let room_id = room.room_id.clone();
+                let plat = room.platform;
                 let flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
                 let f2 = flag.clone();
                 let handle = std::thread::spawn(move || {
@@ -250,7 +251,7 @@ fn watch_with_danmaku(
                     };
                     while !f2.load(std::sync::atomic::Ordering::SeqCst) {
                         let opts = DmOpts { seconds: None, stop: Some(f2.clone()), cookie: bili_cookie() };
-                        let r = studio_danmaku::watch_bili(&room_id, &opts, |e: &Event| {
+                        let mut on = |e: &Event| {
                             if f2.load(std::sync::atomic::Ordering::SeqCst) {
                                 return false;
                             }
@@ -260,7 +261,13 @@ fn watch_with_danmaku(
                                 let _ = file.flush();
                             }
                             true
-                        });
+                        };
+                        // 两家协议各自独立，只有落盘格式统一（同一个 Event/jsonl）
+                        let r = if plat == Platform::Douyin {
+                            studio_danmaku::douyin::watch_douyin(&room_id, &ttwid(), &opts, &mut on)
+                        } else {
+                            studio_danmaku::watch_bili(&room_id, &opts, &mut on)
+                        };
                         if let Err(e) = r {
                             eprintln!("弹幕连接断开: {e}");
                         }
@@ -272,8 +279,6 @@ fn watch_with_danmaku(
                 });
                 dm = Some((flag, handle));
                 println!("[{}] 弹幕采集 → danmaku.jsonl", now());
-            } else if danmaku {
-                println!("[{}] 抖音弹幕暂未接入（要 protobuf + 签名握手），本场只录画面", now());
             }
             session = Some(s);
         } else if !state.live && was_live {
@@ -373,18 +378,16 @@ fn collect_cmd(args: &[String]) -> anyhow::Result<()> {
 /// 弹幕采集：默认打到 stdout（一行一条），`--out` 落 jsonl。
 fn danmaku_cmd(args: &[String]) -> anyhow::Result<()> {
     let url = args.get(1).ok_or_else(|| {
-        anyhow!("用法: studio danmaku <直播间URL> [--seconds N] [--out danmaku.jsonl]")
+        anyhow!("用法: studio danmaku <直播间URL> [--seconds N] [--out danmaku.jsonl] [--signer URL]")
     })?;
-    let room = room_number(url).ok_or_else(|| anyhow!("不认识的直播间链接: {url}"))?;
     let seconds: Option<u64> = opt(args, "--seconds").and_then(|s| s.parse().ok());
     let mut sink: Box<dyn std::io::Write> = match opt(args, "--out") {
         Some(p) => Box::new(std::fs::File::create(&p)?),
         None => Box::new(std::io::stdout()),
     };
 
-    let opts = DmOpts { seconds, stop: None, cookie: bili_cookie() };
     let mut n = 0u64;
-    studio_danmaku::watch_bili(&room, &opts, |e: &Event| {
+    let mut on = |e: &Event| {
         n += 1;
         if let Ok(line) = serde_json::to_string(e) {
             let _ = writeln!(sink, "{line}");
@@ -398,7 +401,21 @@ fn danmaku_cmd(args: &[String]) -> anyhow::Result<()> {
             _ => {}
         }
         true
-    })?;
+    };
+
+    if url.contains("douyin.com") || url.contains("iesdouyin.com") {
+        // 抖音要 19 位真实房间号，短号得经签名宿主换一次
+        let base = opt(args, "--signer").unwrap_or_else(|| "http://127.0.0.1:7790".into());
+        let ch = douyin_channel(base);
+        let room = ch.resolve(url)?;
+        eprintln!("抖音房间 {}（真实号 {}）", room.url, room.room_id);
+        let opts = DmOpts { seconds, stop: None, cookie: String::new() };
+        studio_danmaku::douyin::watch_douyin(&room.room_id, &ttwid(), &opts, &mut on)?;
+    } else {
+        let room = room_number(url).ok_or_else(|| anyhow!("不认识的直播间链接: {url}"))?;
+        let opts = DmOpts { seconds, stop: None, cookie: bili_cookie() };
+        studio_danmaku::watch_bili(&room, &opts, &mut on)?;
+    }
     let _ = sink.flush();
     eprintln!("共收到 {n} 条");
     Ok(())
@@ -500,6 +517,16 @@ fn mod_list(sub: &str) -> anyhow::Result<()> {
 
 
 // ---------------------------------------------------------------- 账号 / 登录
+
+/// 抖音匿名身份的那把 cookie。弹幕 WS 只认它（不认 UA）。
+fn ttwid() -> String {
+    douyin_cookie()
+        .split(';')
+        .filter_map(|p| p.trim().strip_prefix("ttwid="))
+        .map(|v| v.trim().to_string())
+        .next()
+        .unwrap_or_default()
+}
 
 fn douyin_cookie() -> String {
     account::cookie_header_best(&account::default_dir(), Platform::Douyin)

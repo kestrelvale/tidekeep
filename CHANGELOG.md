@@ -2,6 +2,27 @@
 
 本文件记录每个版本「能干什么」，不记录「改了什么代码」——能力边界才是版本号的含义。
 
+## v0.7 — 实时弹幕补齐抖音（两个平台都能听了）
+
+v0.5 把 B 站弹幕打通，抖音那一路一直缺。本版补上：抖音弹幕跟 B 站**完全不是一套协议**，
+WebSocket 之下的每一层都要自己实现。
+
+- **签名**：`signature=frontierSign(md5(X-MS-STUB))`。STUB 是逐字节固定的模板，算法是 RC4 +
+  抖音自定义 base64 表。纯 Rust 手写，并与 Python 参考实现逐字符对拍（单测里断言同一个输入
+  得到同一个 16 字符签名）——签名对不上，连接会被静默掐掉，任何功能测试都测不出来。
+- **protobuf**：离线环境没有 prost，手写字段遍历器（`crates/danmaku/src/pb.rs`）。
+  字段号是**对着 `douyin.proto` 核过的**，不是猜的：礼物 `user=7 / repeatCount=5 / gift=15`、
+  `GiftStruct.name=16 / diamondCount=12`，进场 `user=2`，点赞 `user=5 / count=2`。
+  手写遍历的好处是 schema 增字段不会让整个解析炸掉。
+- **帧**：`gzip(protobuf PushFrame → Response → Message[])`。必须回 ack
+  （`PushFrame{logId, payloadType=7}`），并且每 10s 发 WS ping 保活，否则服务端直接掐连接。
+- **身份**：`user_unique_id` 从 ttwid 派生（md5 取 19 位、以 7 开头、稳定），反复重连不换 ID。
+- **统一出口**：抖音和 B 站落到同一个 `Event` / 同一个 `danmaku.jsonl`，字段一致：
+  `chat` / `gift` / `super_chat` / `guard` / `enter` / `like`。
+- **哨兵接上**：`studio watch <抖音直播>` 现在开播后同时录画面和弹幕，同一个 session 目录。
+- 实测：单房间 30s 收到 16 条真弹幕；`watch --record` 60s 收到 58 条弹幕 + 54MB 画面。
+- 丢弃的噪音 10 类（房间统计、在线榜、购物、电商等），只进 DEBUG 日志。
+
 ## v0.6 — 登录与密钥（两个平台的身份都落地了）
 
 新增 `account` 模块 + `crates/account`：两平台各自的身份 cookie 现在能取、能存、能验、能用。

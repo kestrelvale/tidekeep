@@ -21,6 +21,9 @@ use std::net::TcpStream;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+pub mod douyin;
+pub mod pb;
+
 const API_GET_INFO: &str = "https://api.live.bilibili.com/room/v1/Room/get_info";
 const API_DANMU_INFO: &str = "https://api.live.bilibili.com/xlive/web-room/v1/index/getDanmuInfo";
 const WS_HOST: &str = "broadcastlv.chat.bilibili.com";
@@ -222,7 +225,13 @@ pub struct Ws {
 }
 
 impl Ws {
+    /// B 站：路径固定 /sub，带 Origin。
     pub fn connect(host: &str) -> Result<Self> {
+        Self::connect_full(host, "/sub", &[("Origin", "https://live.bilibili.com")])
+    }
+
+    /// 通用握手：抖音的路径和头都不一样（要 Cookie、要完整的 push 参数），所以路径和头开放出来。
+    pub fn connect_full(host: &str, path: &str, headers: &[(&str, &str)]) -> Result<Self> {
         let tcp = TcpStream::connect((host, 443)).with_context(|| format!("连不上 {host}:443"))?;
         tcp.set_nodelay(true).ok();
         tcp.set_read_timeout(Some(Duration::from_secs(10)))?;
@@ -235,10 +244,14 @@ impl Ws {
         let mut tls = rustls::StreamOwned::new(conn, tcp);
 
         let key = base64_key();
+        let extra: String = headers
+            .iter()
+            .map(|(k, v)| format!("{k}: {v}\r\n"))
+            .collect();
         let req = format!(
-            "GET /sub HTTP/1.1\r\nHost: {host}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
+            "GET {path} HTTP/1.1\r\nHost: {host}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
              Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\
-             User-Agent: {UA}\r\nOrigin: https://live.bilibili.com\r\n\r\n"
+             User-Agent: {UA}\r\n{extra}\r\n"
         );
         tls.write_all(req.as_bytes())?;
         tls.flush()?;
@@ -265,8 +278,17 @@ impl Ws {
     }
 
     pub fn send_bin(&mut self, payload: &[u8]) -> Result<()> {
+        self.send_frame(0x2, payload)
+    }
+
+    /// 抖音要求客户端发 WebSocket ping 帧保活，载荷是它自己的 PushFrame。
+    pub fn send_ping(&mut self, payload: &[u8]) -> Result<()> {
+        self.send_frame(0x9, payload)
+    }
+
+    fn send_frame(&mut self, opcode: u8, payload: &[u8]) -> Result<()> {
         let mut out = Vec::with_capacity(payload.len() + 14);
-        out.push(0x82); // FIN + binary
+        out.push(0x80 | opcode);
         let n = payload.len();
         if n < 126 {
             out.push(0x80 | n as u8);

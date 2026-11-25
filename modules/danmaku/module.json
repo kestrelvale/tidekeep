@@ -1,10 +1,15 @@
 {
   "name": "danmaku",
-  "title": "弹幕采集（B 站实时）",
+  "title": "弹幕采集（B 站 / 抖音实时）",
   "license": "MIT",
   "isolation": "inprocess",
-  "requires": ["channel-bili"],
-  "provides": ["danmaku"],
-  "source": "自研；手写 RFC6455 + B 站 16 字节封包 / zlib 解包（本机无 tokio / tungstenite / brotli 依赖）",
-  "notes": "只留聊天/礼物/醒目留言/上舰/进场五类事件，人气值榜单等高频噪音丢弃。抖音弹幕需 protobuf + 签名握手，未接入。"
+  "requires": [
+    "channel-bili",
+    "channel-douyin"
+  ],
+  "provides": [
+    "danmaku"
+  ],
+  "source": "自研；手写 RFC6455 + B 站 16 字节封包/zlib 解包 + 抖音 gzip/protobuf/frontierSign 签名（本机无 tokio / tungstenite / brotli / prost 依赖）",
+  "notes": "两家统一成同一个 Event/jsonl：聊天/礼物/醒目留言(SC)/上舰/进场/点赞。人气值榜单等高频噪音丢弃。抖音走 protobuf 手写字段遍历 + gzip 解包，签名=frontierSign(md5(X-MS-STUB))。"
 }
