@@ -395,6 +395,9 @@ fn base64_key() -> String {
 pub struct Opts {
     /// 录多久；None = 一直录到连接断或回调返回 false
     pub seconds: Option<u64>,
+    /// 登录 cookie（`SESSDATA=..`）。空 = 匿名：能收，但 uid=0 的观众名会被打码成 `高***`，
+    /// 条数也远少于真实值。带上登录态才拿得到完整弹幕流。
+    pub cookie: String,
     /// 外部停止闸：每轮读循环都看一眼，直播间没人说话也能及时收工
     pub stop: Option<Arc<std::sync::atomic::AtomicBool>>,
 }
@@ -431,9 +434,15 @@ pub fn real_room_id(short: &str) -> Result<(u64, String)> {
 ///
 /// 这个接口**要 wbi 签名**：不带 w_rid 一律 `-352`，看起来像 IP 被封，其实是缺签名。
 /// 顺带要 buvid cookie——没有设备指纹也会被 -352。
-pub fn danmu_token(real_id: u64) -> Result<(Vec<String>, String)> {
+pub fn danmu_token(real_id: u64, login_cookie: &str) -> Result<(Vec<String>, String)> {
     let a = agent();
-    let cookie = channel_bili::wbi::buvid_cookie(&a).unwrap_or_default();
+    // 登录 cookie 与匿名 buvid 都要：前者决定「是不是登录观众」，后者是风控基线。
+    let buvid = channel_bili::wbi::buvid_cookie(&a).unwrap_or_default();
+    let cookie = match (login_cookie.trim(), buvid.trim()) {
+        ("", b) => b.to_string(),
+        (c, "") => c.to_string(),
+        (c, b) => format!("{c}; {b}"),
+    };
     let q = channel_bili::wbi::signed_query(
         &a,
         &cookie,
@@ -471,10 +480,10 @@ pub fn danmu_token(real_id: u64) -> Result<(Vec<String>, String)> {
 
 /// 连一台弹幕服务器并完成鉴权；必须等到 op=8 且 code=0 才算连上，
 /// 否则"连上了但一句话都没有"这种情况根本没法定位。
-fn connect_and_auth(host: &str, real_id: u64, token: &str) -> Result<Ws> {
+fn connect_and_auth(host: &str, real_id: u64, token: &str, uid: u64) -> Result<Ws> {
     let mut ws = Ws::connect(host)?;
     let auth = serde_json::json!({
-        "uid": 0,
+        "uid": uid,
         "roomid": real_id,
         "protover": 2,          // 2=zlib；3=brotli 本机没依赖
         "platform": "web",
@@ -499,13 +508,21 @@ fn connect_and_auth(host: &str, real_id: u64, token: &str) -> Result<Ws> {
 /// 采集一个 B 站直播间的弹幕。`on` 返回 false 表示主动收工。
 pub fn watch_bili<F: FnMut(&Event) -> bool>(short_room: &str, opts: &Opts, mut on: F) -> Result<()> {
     let (real_id, title) = real_room_id(short_room)?;
-    let (hosts, token) = danmu_token(real_id)?;
+    let (hosts, token) = danmu_token(real_id, &opts.cookie)?;
+    // DedeUserID 就是 uid；没登录就 0（会被平台按匿名降采样）。
+    let uid: u64 = opts
+        .cookie
+        .split(';')
+        .find_map(|p| p.trim().strip_prefix("DedeUserID="))
+        .and_then(|v| v.split(';').next())
+        .and_then(|v| v.trim().parse().ok())
+        .unwrap_or(0);
     eprintln!("弹幕房间 {real_id}「{title}」候选服务器 {} 个", hosts.len());
 
     let mut ws = None;
     let mut errs: Vec<String> = Vec::new();
     for host in &hosts {
-        match connect_and_auth(host, real_id, &token) {
+        match connect_and_auth(host, real_id, &token, uid) {
             Ok(w) => {
                 eprintln!("弹幕已连接 {host}");
                 ws = Some(w);

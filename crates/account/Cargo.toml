@@ -1,0 +1,12 @@
+[package]
+name = "studio-account"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+ureq.workspace = true
+studio-core = { workspace = true }
+channel-bili = { workspace = true }

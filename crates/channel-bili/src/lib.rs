@@ -14,7 +14,7 @@ use std::time::Duration;
 use studio_core::{Channel, Platform, Room, RoomState, StreamSource};
 
 mod collect;
-mod md5;
+pub mod md5;
 pub mod wbi;
 
 pub(crate) const UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 \
@@ -23,6 +23,9 @@ const REFERER: &str = "https://live.bilibili.com/";
 
 pub struct BiliChannel {
     agent: ureq::Agent,
+    /// 登录 cookie（`SESSDATA=..; bili_jct=..`）。空 = 匿名身份，公开接口照样打得动，
+    /// 但高码率流、受限房、未登录弹幕打码这些只有登录态才正常。
+    cookie: String,
 }
 
 impl Default for BiliChannel {
@@ -33,19 +36,41 @@ impl Default for BiliChannel {
 
 impl BiliChannel {
     pub fn new() -> Self {
+        Self::with_cookie("")
+    }
+
+    /// 带登录态构造。cookie 从 `studio login bili` 存下来的账号里取。
+    pub fn with_cookie(cookie: impl Into<String>) -> Self {
         let agent = ureq::AgentBuilder::new()
             .timeout(Duration::from_secs(10))
             // ponytail: 单连接阻塞请求，够一个人在后台轮询几十个房间；上到几百个房间时换并发池
             .build();
-        Self { agent }
+        Self { agent, cookie: cookie.into() }
+    }
+
+    /// 登录 cookie 往后拼，别覆盖匿名 buvid——两者缺一都可能被风控。
+    pub(crate) fn merge_cookie(&self, extra: &str) -> String {
+        match (self.cookie.trim(), extra.trim()) {
+            ("", e) => e.to_string(),
+            (c, "") => c.to_string(),
+            (c, e) => format!("{c}; {e}"),
+        }
+    }
+
+    pub fn cookie(&self) -> &str {
+        &self.cookie
     }
 
     fn get_json(&self, url: &str) -> anyhow::Result<Value> {
-        let v: Value = self
+        let mut req = self
             .agent
             .get(url)
             .set("User-Agent", UA)
-            .set("Referer", REFERER)
+            .set("Referer", REFERER);
+        if !self.cookie.is_empty() {
+            req = req.set("Cookie", &self.cookie);
+        }
+        let v: Value = req
             .call()
             .with_context(|| format!("请求失败: {url}"))?
             .into_json()

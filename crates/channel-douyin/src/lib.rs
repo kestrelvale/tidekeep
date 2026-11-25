@@ -39,6 +39,24 @@ impl SignerClient {
         Ok(v)
     }
 
+    /// 把账号里的 cookie 灌进签名宿主的浏览器。
+    ///
+    /// 抖音认的是「一整份浏览器身份」：cookie、ttwid、签名必须出自同一个页面状态。
+    /// 登录 cookie 不灌进去，它就只是一份躺在硬盘上的文本，所有请求仍是匿名身份。
+    pub fn push_identity(&self, cookie: &str) -> Result<usize> {
+        if cookie.trim().is_empty() {
+            return Ok(0);
+        }
+        let v = self.post(
+            "/cookies",
+            &serde_json::json!({ "header": cookie, "domain": ".douyin.com" }),
+        )?;
+        if v.get("ok").and_then(|x| x.as_bool()) != Some(true) {
+            bail!("灌 cookie 失败：{v}");
+        }
+        Ok(v["value"]["set"].as_u64().unwrap_or(0) as usize)
+    }
+
     /// 页面状态（href / ready / title）。探测一律走 GET，POST 只认 /fetch 这类写操作。
     pub fn page_state(&self) -> Result<Value> {
         let url = format!("{}/probe", self.base);
@@ -122,6 +140,18 @@ impl DouyinChannel {
         Self {
             signer: SignerClient::new(signer_base),
         }
+    }
+
+    /// 带上登录身份：把账号 cookie 灌进签名宿主，之后所有请求都是这个身份。
+    /// 灌失败不能静默降级——匿名和登录拿到的数据完全不是一回事。
+    pub fn with_identity(signer_base: impl Into<String>, cookie: &str) -> Result<Self> {
+        let ch = Self::new(signer_base);
+        ch.signer.push_identity(cookie)?;
+        Ok(ch)
+    }
+
+    pub fn signer(&self) -> &SignerClient {
+        &self.signer
     }
 
     /// 直播间短号：live.douyin.com/123456 里的数字。

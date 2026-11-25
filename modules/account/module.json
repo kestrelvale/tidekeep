@@ -1,0 +1,10 @@
+{
+  "name": "account",
+  "title": "账号与登录（抖音 / B 站）",
+  "license": "MIT",
+  "isolation": "inprocess",
+  "requires": ["channel-bili"],
+  "provides": ["account", "credentials.viewer", "credentials.anchor"],
+  "source": "自研；B 站走 TV 扫码（md5(参数串+appsec) 签名），抖音走浏览器 cookie 导入 + ttwid 自取",
+  "notes": "账号存 var/accounts/<平台>-<身份>.json，权限 600。B 站中控台接口未取证（猜的端点全 404），主播态目前只验登录；抖音弹幕仍缺 protobuf。"
+}

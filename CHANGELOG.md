@@ -2,6 +2,31 @@
 
 本文件记录每个版本「能干什么」，不记录「改了什么代码」——能力边界才是版本号的含义。
 
+## v0.6 — 登录与密钥（两个平台的身份都落地了）
+
+新增 `account` 模块 + `crates/account`：两平台各自的身份 cookie 现在能取、能存、能验、能用。
+
+- **`studio login bili`**：B 站 TV 扫码登录。手机上打开打印出来的链接确认，轮询到成功自动落盘。
+  签名 `sign = md5(参数串 + appsec)` + `md5_hex` 都是仓库里手写的（本机离线无 md5 crate）。
+  状态码按语义分：`86101/86039` 未扫码、`86090` 已扫未确认、`86038` 失效 —— 前两个不是错误。
+- **`studio login douyin`**：`--cookie "..."` 粘贴导入；不带参数则先建一份匿名身份（自取 `ttwid`，
+  20 行，免签免登录），并打印怎么从浏览器取 cookie。
+- **`studio whoami`**：真打接口验，不是看文件在不在。`✓` 登录态 / `○` 匿名可用 / `✗` 已失效。
+  有账号但 nav 返 `-101` 会明说「SESSDATA 失效」，不装作登录。
+- **`studio account list|rm|path`**：账号文件管理，存 `var/accounts/<平台>-<身份>.json`，unix 下 chmod 600。
+- **身份真的用上了**（这是本版重点，只存不用等于没做）：
+  - B 站：`BiliChannel::with_cookie`，通道所有请求带登录 cookie；弹幕也带，`uid` 取 `DedeUserID`——
+    未登录时 `uid=0` 会被平台按匿名降采样，观众名打码成 `高***`，登录后才完整。
+  - 抖音：signer 新增 `POST /cookies`，`DouyinChannel::with_identity` 把账号 cookie 灌进签名宿主的
+    WKWebView。抖音认的是「一整份浏览器身份」，cookie 光躺硬盘上等于没有。
+- **插件清单**：新增 `account`（provides `account`/`credentials.viewer`/`credentials.anchor`）与
+  `credentials-open-platform`（**状态=未就绪，写明缺什么**：要平台资质审核拿到 app_secret）。
+  加载器现在认清单里的 `missing` 字段，缺口会直接打在 `studio mod list` 上，不再显示成 ✓。
+- **踩到的坑**：① 给 `setCookies:completionHandler:` 传 nil 完成回调 → WebKit 调空指针直接段错误，
+  必须给真 block；② 猜的 B 站中控台接口（`xlive/app-blink/...`、`app-ucenter/...` 七个）全是 404，
+  所以主播态只做「验登录」，文档里标注「中控台接口待抓包取证」——不编端点。
+- 未登录抖音弹幕、抖音 `a_bogus` 纯算、密码/短信登录：都**没做**，文档写了原因。
+
 ## v0.5 — 实时弹幕（B 站）
 
 新增 `danmaku` 模块 + `crates/danmaku`：B 站直播间弹幕实时采集，并且接进哨兵，开播自动开抓。

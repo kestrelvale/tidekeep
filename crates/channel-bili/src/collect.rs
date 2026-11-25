@@ -55,7 +55,7 @@ impl BiliChannel {
     }
 
     fn space_videos(&self, mid: &str, limit: usize) -> Result<Vec<Content>> {
-        let cookie = self.buvid().unwrap_or_default();
+        let cookie = self.merge_cookie(&self.buvid().unwrap_or_default());
         let mut out: Vec<Content> = Vec::new();
         let mut pn = 1;
         while out.len() < limit && pn <= 20 {

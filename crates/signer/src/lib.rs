@@ -112,7 +112,8 @@ mod imp {
     use objc2::runtime::AnyObject;
     use objc2::MainThreadMarker;
     use objc2_foundation::{
-        NSArray, NSDate, NSHTTPCookie, NSError, NSRunLoop, NSString, NSURL, NSURLRequest,
+        NSArray, NSDate, NSDictionary, NSHTTPCookie, NSError, NSRunLoop, NSString, NSURL,
+        NSURLRequest,
     };
     use objc2_web_kit::{
         WKUserScript, WKUserScriptInjectionTime, WKWebView, WKWebViewConfiguration,
@@ -310,6 +311,56 @@ mod imp {
                 self.pump(Duration::from_millis(20));
             }
             bail!("读取 cookie 超时")
+        }
+
+        /// 把账号里的 cookie 灌进这个浏览器环境。
+        ///
+        /// 抖音的风控认的是「浏览器身份整体」，登录态 cookie 光存文件没用——
+        /// 不灌进来，页面里就是一个空白身份，签名、ttwid、登录态全对不上。
+        pub fn set_cookies(&self, header: &str, domain: &str) -> Result<usize> {
+            let store = unsafe { self.view.configuration().websiteDataStore() };
+            let jar = unsafe { store.httpCookieStore() };
+            let origin = format!("https://{}", domain.trim_start_matches('.'));
+            let url = NSURL::URLWithString(&NSString::from_str(&origin))
+                .ok_or_else(|| anyhow!("坏域名: {domain}"))?;
+
+            let key = NSString::from_str("Set-Cookie");
+            let mut baked: Vec<Retained<NSHTTPCookie>> = Vec::new();
+            for part in header.split(';') {
+                let Some((name, value)) = part.trim().split_once('=') else {
+                    continue;
+                };
+                let (name, value) = (name.trim(), value.trim());
+                if name.is_empty() {
+                    continue;
+                }
+                // 一个 Set-Cookie 头只能装一条 cookie，所以一条一条造。
+                let field =
+                    NSString::from_str(&format!("{name}={value}; Domain={domain}; Path=/; Secure"));
+                let dict = NSDictionary::from_slices(&[&*key], &[&*field]);
+                let arr = NSHTTPCookie::cookiesWithResponseHeaderFields_forURL(&dict, &url);
+                for c in arr.iter() {
+                    baked.push(c.clone());
+                }
+            }
+            if baked.is_empty() {
+                bail!("没解析出任何 cookie");
+            }
+            let all = NSArray::from_retained_slice(&baked);
+            // 完成回调必须是真 block：传 nil 会让 WebKit 调一个空指针，直接段错误。
+            let done = Arc::new(AtomicBool::new(false));
+            let d2 = done.clone();
+            let block = block2::RcBlock::new(move || d2.store(true, Ordering::SeqCst));
+            unsafe { jar.setCookies_completionHandler(&all, Some(&block)) };
+
+            let deadline = Instant::now() + Duration::from_secs(3);
+            while Instant::now() < deadline && !done.load(Ordering::SeqCst) {
+                self.pump(Duration::from_millis(20));
+            }
+            if !done.load(Ordering::SeqCst) {
+                bail!("写入 cookie 超时（{n} 条）", n = baked.len());
+            }
+            Ok(baked.len())
         }
 
         /// 在页面里发请求并拿回响应体。
@@ -522,6 +573,11 @@ enum Req {
         reply: Sender<Result<serde_json::Value>>,
     },
     Navigate { url: String, reply: Sender<Result<serde_json::Value>> },
+    SetCookies {
+        header: String,
+        domain: String,
+        reply: Sender<Result<serde_json::Value>>,
+    },
     Raw { code: String, reply: Sender<Result<serde_json::Value>> },
     Net { clear: bool, reply: Sender<Result<serde_json::Value>> },
     Cookies { reply: Sender<Result<serde_json::Value>> },
@@ -647,6 +703,12 @@ pub fn serve(cfg: Config, port: u16) -> Result<()> {
                     });
                     let _ = reply.send(out);
                 }
+                Req::SetCookies { header, domain, reply } => {
+                    let out = signer
+                        .set_cookies(&header, &domain)
+                        .map(|n| serde_json::json!({ "set": n }));
+                    let _ = reply.send(out);
+                }
                 Req::Navigate { url, reply } => {
                     let r = signer
                         .navigate(&url)
@@ -690,6 +752,7 @@ impl Api {
                 "/health" => serde_json::json!({
                     "ok": true, "host": "webkit", "base": self.base
                 }),
+                "/cookies" if !body.trim().is_empty() => self.set_cookies(&body),
                 "/cookies" => self.cookies(),
                 "/net" => {
                     let clear = body.contains("clear");
@@ -826,6 +889,27 @@ impl Api {
     fn cookies(&self) -> serde_json::Value {
         let (tx, rx) = channel();
         if self.tx.send(Req::Cookies { reply: tx }).is_err() {
+            return err_json(anyhow!("主线程已退出"));
+        }
+        wait(rx)
+    }
+
+    fn set_cookies(&self, body: &str) -> serde_json::Value {
+        let v: serde_json::Value = match serde_json::from_str(body) {
+            Ok(v) => v,
+            Err(e) => return err_json(anyhow!("body 不是 JSON: {e}")),
+        };
+        let header = v.get("header").and_then(|x| x.as_str()).unwrap_or("").to_string();
+        let domain = v
+            .get("domain")
+            .and_then(|x| x.as_str())
+            .unwrap_or(".douyin.com")
+            .to_string();
+        if header.is_empty() {
+            return err_json(anyhow!("缺 header"));
+        }
+        let (tx, rx) = channel();
+        if self.tx.send(Req::SetCookies { header, domain, reply: tx }).is_err() {
             return err_json(anyhow!("主线程已退出"));
         }
         wait(rx)

@@ -16,5 +16,6 @@ studio-host = { workspace = true }
 studio-web = { workspace = true }
 studio-dl = { workspace = true }
 studio-danmaku = { workspace = true }
+studio-account = { workspace = true }
 serde_json = { workspace = true }
 anyhow = { workspace = true }

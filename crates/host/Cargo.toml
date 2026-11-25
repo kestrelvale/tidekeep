@@ -7,6 +7,7 @@ edition.workspace = true
 studio-core = { workspace = true }
 channel-bili = { workspace = true }
 channel-douyin = { workspace = true }
+studio-account = { workspace = true }
 recorder = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

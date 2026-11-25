@@ -11,11 +11,28 @@ fn signer_base() -> String {
     std::env::var("STUDIO_SIGNER").unwrap_or_else(|_| "http://127.0.0.1:7790".into())
 }
 
+/// 抖音通道：有账号先把 cookie 灌进签名宿主，否则整场都是匿名身份。
+fn douyin_channel() -> DouyinChannel {
+    let dir = studio_account::default_dir();
+    let cookie = studio_account::cookie_header_best(&dir, studio_core::Platform::Douyin);
+    if cookie.is_empty() {
+        return DouyinChannel::new(signer_base());
+    }
+    DouyinChannel::with_identity(signer_base(), &cookie)
+        .unwrap_or_else(|_| DouyinChannel::new(signer_base()))
+}
+
+/// B 站通道：库里存了登录 cookie 就带上（高码率、受限房、未打码弹幕都要它）。
+fn bili_channel() -> BiliChannel {
+    let dir = studio_account::default_dir();
+    BiliChannel::with_cookie(studio_account::cookie_header_best(&dir, studio_core::Platform::Bilibili))
+}
+
 /// 按平台挑通道。上层不认识平台，只认识这个。
 fn channel_for(platform: &str) -> Option<Box<dyn studio_core::Channel>> {
     match platform {
-        "bilibili" => Some(Box::new(BiliChannel::new())),
-        "douyin" => Some(Box::new(DouyinChannel::new(signer_base()))),
+        "bilibili" => Some(Box::new(bili_channel())),
+        "douyin" => Some(Box::new(douyin_channel())),
         _ => None,
     }
 }
@@ -73,6 +90,9 @@ pub struct ModuleInfo {
     pub provides: Vec<String>,
     pub blocked: bool,
     pub installed: bool,
+    /// 模块自己声明的缺口（`missing`）。非空 = 这个插件没就绪，缺的就是这些。
+    /// 必须显示出来：静默跳过比报错更坏，用户会以为它在工作。
+    pub missing: Vec<String>,
 }
 
 pub struct Host {
@@ -133,8 +153,8 @@ impl Host {
             Platform::Bilibili | Platform::Douyin => {
                 // 加的时候就归一化一次，后面探测都走真实 room_id
                 let ch: Box<dyn studio_core::Channel> = match platform_of(&url) {
-                    Platform::Douyin => Box::new(DouyinChannel::new(signer_base())),
-                    _ => Box::new(BiliChannel::new()),
+                    Platform::Douyin => Box::new(douyin_channel()),
+                    _ => Box::new(bili_channel()),
                 };
                 match ch.resolve(&url) {
                     Ok(room) => {
@@ -346,6 +366,10 @@ pub fn load_modules(modules_dir: &Path) -> Vec<ModuleInfo> {
             blocked: contaminating(&license),
             license,
             isolation: m["isolation"].as_str().unwrap_or("-").to_string(),
+            missing: m["missing"]
+                .as_array()
+                .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+                .unwrap_or_default(),
             requires: reqs,
             provides: m["provides"].as_array().map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect::<Vec<String>>()).unwrap_or_default(),
             installed,

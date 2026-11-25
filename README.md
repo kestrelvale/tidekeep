@@ -221,3 +221,28 @@ B 站弹幕走 WebSocket 长连接。这台机器离线、缓存里没有 tokio 
 - 搜索接口要登录态（`status_code 2483`），需要接登录
 - 作品下载：可整段外包 Douyin_TikTok_Download_API（Apache-2.0，REST + MCP + Docker）
 - 分析 / 分发 / 看板
+
+## 登录与密钥（v0.6）
+
+两个平台都没有「一个 API Key 走天下」这回事。所谓「两把密钥」，是两套**身份 cookie**加各自的签名：
+
+| | 普通用户（观众态） | 直播后台（主播态） |
+|---|---|---|
+| B 站 | `SESSDATA`/`bili_jct`/`DedeUserID` + wbi 签名 | 主播号 cookie（结构相同，账号须有直播间）；中控台接口**待取证** |
+| 抖音 | `ttwid`/`msToken`/`webid` + `a_bogus`/frontierSign | 创作者中心 cookie，或开放平台凭证（要资质） |
+
+```bash
+studio login bili                  # TV 扫码，手机确认
+studio login douyin --cookie "..." # 浏览器 F12 → Network → 复制 Cookie
+studio login douyin                # 不登录：自取 ttwid 建匿名身份
+studio whoami                      # 真打接口验：✓ 登录 / ○ 匿名 / ✗ 失效
+```
+
+存 `var/accounts/<平台>-<身份>.json`（权限 600），cookie 不进日志、不上云。
+
+**身份是会用上的，不是只存着**：B 站通道与弹幕都带登录 cookie（未登录弹幕打码成 `高***`）；
+抖音在启动通道时把 cookie 灌进签名宿主的 WKWebView —— 抖音认的是「一整份浏览器身份」，
+cookie 不灌进去就只是一份硬盘上的文本。
+
+不做：`a_bogus` 纯算（核心是 SM3，要新依赖且慢，页面内请求更划算）、密码/短信登录（有滑块）。
+开放平台做成独立插件 `credentials-open-platform`，现在**未就绪**，缺 app_secret（要平台审核）。

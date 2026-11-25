@@ -1,0 +1,12 @@
+{
+  "name": "credentials-open-platform",
+  "title": "开放平台凭证（B 站开放平台 / 抖音开放平台 / 抖店）",
+  "license": "MIT",
+  "isolation": "process",
+  "requires": [],
+  "provides": ["credentials.open_platform"],
+  "state": "not_ready",
+  "missing": ["app_secret：需平台资质审核，当前没有可用的应用凭证"],
+  "source": "未实现；方案见 docs/调研-登录与密钥.md",
+  "notes": "只在拿到正式应用凭证后才值得做。抖店签名 = MD5(app_secret + 按 key 升序拼 k+v + app_secret)，B 站开放平台签名近似「参数排序 + secret 做 md5」，两者都未实测。启用前应先确认能拿到哪些后台数据，别为猜出来的字段写代码。"
+}

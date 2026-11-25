@@ -1,9 +1,9 @@
 [workspace]
 resolver = "2"
-members = ["crates/core", "crates/channel-bili", "crates/recorder", "crates/host", "crates/web", "crates/signer", "crates/channel-douyin", "crates/dl", "crates/danmaku", "crates/cli"]
+members = ["crates/core", "crates/channel-bili", "crates/recorder", "crates/host", "crates/web", "crates/signer", "crates/channel-douyin", "crates/dl", "crates/danmaku", "crates/account", "crates/cli"]
 
 [workspace.package]
-version = "0.5.0"
+version = "0.6.0"
 edition = "2021"
 
 [workspace.dependencies]
@@ -15,6 +15,7 @@ studio-host = { path = "crates/host" }
 studio-web = { path = "crates/web" }
 studio-dl = { path = "crates/dl" }
 studio-danmaku = { path = "crates/danmaku" }
+studio-account = { path = "crates/account" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 anyhow = "1"

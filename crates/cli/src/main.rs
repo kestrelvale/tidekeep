@@ -16,9 +16,10 @@ use std::path::{Path, PathBuf};
 use std::thread::sleep;
 use std::time::Duration;
 use std::sync::Arc;
-use studio_core::{store, Channel, Collector, Content};
+use studio_core::{store, Channel, Collector, Content, Platform};
 use studio_dl::{EngineKind, Job};
 use studio_danmaku::{Event, Kind, Opts as DmOpts};
+use studio_account::{self as account, Account, Kind as AccKind, Poll};
 
 fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -58,11 +59,23 @@ fn main() -> anyhow::Result<()> {
         return danmaku_cmd(&args);
     }
 
+    if cmd == "login" {
+        return login_cmd(&args);
+    }
+
+    if cmd == "whoami" {
+        return whoami_cmd(&args);
+    }
+
+    if cmd == "account" {
+        return account_cmd(&args);
+    }
+
     let url = args.get(1).ok_or_else(|| anyhow!("缺少直播间 URL\n{USAGE}"))?;
 
     // 抖音通道自己不发请求，靠签名宿主在页面里发（风控只认浏览器里的身份）
     if url.contains("douyin.com") {
-        let ch = DouyinChannel::new(signer_base(&args));
+        let ch = douyin_channel(signer_base(&args));
         if cmd == "watch" {
             let room = ch.resolve(url)?;
             let root = opt(&args, "--root").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("sessions"));
@@ -80,7 +93,7 @@ fn main() -> anyhow::Result<()> {
         return Ok(());
     }
 
-    let ch = BiliChannel::new();
+    let ch = bili_channel();
     let room = ch.resolve(url)?;
 
     match cmd.as_str() {
@@ -110,7 +123,7 @@ fn signer_base(args: &[String]) -> String {
 /// `studio douyin <url>`（一次性查状态）/ `posts`（作品列表+下载）/ `watch`（哨兵）
 fn douyin_cmd(args: &[String]) -> anyhow::Result<()> {
     let base = signer_base(args);
-    let ch = DouyinChannel::new(base.clone());
+    let ch = douyin_channel(base.clone());
     let sub = args.get(1).map(String::as_str).unwrap_or("");
 
     if sub == "posts" {
@@ -236,7 +249,7 @@ fn watch_with_danmaku(
                         }
                     };
                     while !f2.load(std::sync::atomic::Ordering::SeqCst) {
-                        let opts = DmOpts { seconds: None, stop: Some(f2.clone()) };
+                        let opts = DmOpts { seconds: None, stop: Some(f2.clone()), cookie: bili_cookie() };
                         let r = studio_danmaku::watch_bili(&room_id, &opts, |e: &Event| {
                             if f2.load(std::sync::atomic::Ordering::SeqCst) {
                                 return false;
@@ -307,9 +320,9 @@ fn collect_cmd(args: &[String]) -> anyhow::Result<()> {
     let as_json = args.iter().any(|a| a == "--json");
 
     let collector: Box<dyn Collector> = if url.contains("douyin.com") {
-        Box::new(DouyinChannel::new(signer_base(args)))
+        Box::new(douyin_channel(signer_base(args)))
     } else {
-        Box::new(BiliChannel::new())
+        Box::new(bili_channel())
     };
 
     let items = collector.collect(url, limit)?;
@@ -369,7 +382,7 @@ fn danmaku_cmd(args: &[String]) -> anyhow::Result<()> {
         None => Box::new(std::io::stdout()),
     };
 
-    let opts = DmOpts { seconds, stop: None };
+    let opts = DmOpts { seconds, stop: None, cookie: bili_cookie() };
     let mut n = 0u64;
     studio_danmaku::watch_bili(&room, &opts, |e: &Event| {
         n += 1;
@@ -457,19 +470,21 @@ fn mod_list(sub: &str) -> anyhow::Result<()> {
         if m.blocked {
             blocked += 1;
         }
+        let (mark, tail) = if !m.missing.is_empty() {
+            ("未就绪", format!("  缺：{}", m.missing.join("；")))
+        } else if m.installed {
+            ("✓", String::new())
+        } else {
+            ("缺依赖", format!("  缺：{}", m.requires.join("；")))
+        };
         println!(
-            "{:<16} {:<12} {:<12} {:<26} {}",
+            "{:<16} {:<12} {:<12} {:<26} {}{}",
             m.name,
             m.license,
             m.isolation,
             m.provides.join(","),
-            if m.blocked {
-                "⛔ 不可分发"
-            } else if m.installed {
-                "✓"
-            } else {
-                "缺依赖"
-            }
+            if m.blocked { "⛔ 不可分发" } else { mark },
+            tail,
         );
     }
     println!(
@@ -480,6 +495,252 @@ fn mod_list(sub: &str) -> anyhow::Result<()> {
             format!("{blocked} 个模块会污染分发授权")
         }
     );
+    Ok(())
+}
+
+
+// ---------------------------------------------------------------- 账号 / 登录
+
+fn douyin_cookie() -> String {
+    account::cookie_header_best(&account::default_dir(), Platform::Douyin)
+}
+
+/// 抖音通道：有账号就先把 cookie 灌进签名宿主，之后才算登录身份。
+fn douyin_channel(base: impl Into<String>) -> DouyinChannel {
+    let base = base.into();
+    let cookie = douyin_cookie();
+    if cookie.is_empty() {
+        return DouyinChannel::new(base);
+    }
+    match DouyinChannel::with_identity(base.clone(), &cookie) {
+        Ok(ch) => {
+            eprintln!("（已把抖音登录 cookie 灌进签名宿主）");
+            ch
+        }
+        Err(e) => {
+            eprintln!("⚠ 抖音登录 cookie 没灌进去（{e:#}），本次按匿名身份跑");
+            DouyinChannel::new(base)
+        }
+    }
+}
+
+fn bili_cookie() -> String {
+    account::cookie_header_best(&account::default_dir(), Platform::Bilibili)
+}
+
+/// 有登录态就用登录态：高码率流、受限房、未打码弹幕都靠它。
+fn bili_channel() -> BiliChannel {
+    let cookie = bili_cookie();
+    if !cookie.is_empty() {
+        eprintln!("（已带上 B 站登录 cookie）");
+    }
+    BiliChannel::with_cookie(cookie)
+}
+
+fn platform_arg(args: &[String]) -> anyhow::Result<Platform> {
+    let raw = args
+        .get(1)
+        .filter(|s| !s.starts_with("--"))
+        .cloned()
+        .or_else(|| opt(args, "--platform"))
+        .ok_or_else(|| anyhow!("要给平台：bili | douyin"))?;
+    raw.parse::<Platform>()
+}
+
+fn kind_arg(args: &[String]) -> anyhow::Result<AccKind> {
+    match opt(args, "--kind") {
+        Some(k) => k.parse::<AccKind>(),
+        None => Ok(AccKind::Viewer),
+    }
+}
+
+/// 登录成功后统一收尾：自检一遍（补 uid/名字）、落盘、把结果说到人话。
+fn finish_login(acc: &mut Account, dir: &Path) -> anyhow::Result<()> {
+    match account::whoami(acc) {
+        Ok(w) => {
+            if w.logged_in {
+                println!("✓ 身份已验证：{}", w.name.as_deref().unwrap_or("(无昵称)"));
+                if let Some(u) = w.uid.clone() {
+                    println!("  uid={u}");
+                    acc.uid = Some(u);
+                }
+                if let Some(n) = w.name.clone() {
+                    acc.name = Some(n);
+                }
+                if !w.detail.is_empty() {
+                    println!("  {}", w.detail);
+                }
+            } else {
+                println!("⚠ cookie 存了，但自检说没登录：{}", w.detail);
+            }
+        }
+        Err(e) => println!("⚠ 自检没跑通：{e}（cookie 照样存，之后可以用 `studio whoami` 复查）"),
+    }
+    let p = account::save(acc, dir)?;
+    println!(
+        "已存：{}（{} 个 cookie，权限 600）",
+        p.display(),
+        acc.cookies.len()
+    );
+    Ok(())
+}
+
+fn login_cmd(args: &[String]) -> anyhow::Result<()> {
+    let platform = platform_arg(args)?;
+    let kind = kind_arg(args)?;
+    let dir = account::default_dir();
+
+    // 路线 1：粘贴浏览器里的 Cookie —— 两个平台都支持，最省事。
+    if let Some(hdr) = opt(args, "--cookie") {
+        let mut acc = Account::parse_header(platform, kind, &hdr);
+        if acc.is_empty() {
+            return Err(anyhow!("--cookie 里没解析出任何键值（要形如 \"SESSDATA=xx; bili_jct=yy\"）"));
+        }
+        // 抖音缺 ttwid 就顺手补一个：没有它连匿名请求都过不了风控。
+        if platform == Platform::Douyin && acc.get("ttwid").is_none() {
+            match account::douyin_ttwid(&account::http()) {
+                Ok(t) => {
+                    acc.cookies.insert("ttwid".into(), t);
+                    println!("补了一个 ttwid（自取，不用登录）");
+                }
+                Err(e) => println!("⚠ ttwid 自取失败：{e}（先存着，跑起来可能 403）"),
+            }
+        }
+        return finish_login(&mut acc, &dir);
+    }
+
+    match platform {
+        Platform::Bilibili => bili_qr_login(kind, &dir),
+        Platform::Douyin => {
+            // 抖音登录有滑块，程序化不划算；匿名身份（ttwid）才是能自助的那把，
+            // 登录态请用 `--cookie` 从浏览器粘过来。
+            let mut acc = account::douyin_anon(&account::http(), &dir)?;
+            println!("抖音匿名身份已生成（ttwid），够探测直播间 / 拉流 / 看公开数据。");
+            println!("要登录态（作品全量、后台流量）请：");
+            println!("  浏览器登录 douyin.com → F12 Network → 任取一条请求 → 复制 Cookie 整行 →");
+            println!("  studio login douyin --cookie \"<粘贴>\"");
+            finish_login(&mut acc, &dir)
+        }
+        Platform::Other => Err(anyhow!("这个平台还没有登录路径")),
+    }
+}
+
+fn bili_qr_login(kind: AccKind, dir: &Path) -> anyhow::Result<()> {
+    let http = account::http();
+    let qr = account::bili_qr_start(&http)?;
+    println!("B 站扫码登录（{}）", kind);
+    println!("手机上打开下面这个链接确认登录（用 B 站 App 扫码也行）：");
+    println!("  {}", qr.url);
+    println!("等待扫码…（180s 内有效）");
+
+    let deadline = std::time::Instant::now() + Duration::from_secs(180);
+    let mut said_scanned = false;
+    loop {
+        if std::time::Instant::now() > deadline {
+            return Err(anyhow!("二维码超时（180s），重跑一次 `studio login bili`"));
+        }
+        sleep(Duration::from_secs(2));
+        match account::bili_qr_poll(&http, &qr)? {
+            Poll::Waiting => {}
+            Poll::Scanned => {
+                if !said_scanned {
+                    println!("已扫码，等手机上点「确认登录」…");
+                    said_scanned = true;
+                }
+            }
+            Poll::Expired => return Err(anyhow!("二维码失效了，重跑一次 `studio login bili`")),
+            Poll::Done(mut acc) => {
+                acc.kind = kind;
+                return finish_login(&mut acc, dir);
+            }
+        }
+    }
+}
+
+fn whoami_cmd(args: &[String]) -> anyhow::Result<()> {
+    let dir = account::default_dir();
+    let only_platform = opt(args, "--platform")
+        .or_else(|| args.get(1).filter(|s| !s.starts_with("--")).cloned())
+        .map(|s| s.parse::<Platform>())
+        .transpose()?;
+    let only_kind = opt(args, "--kind").map(|s| s.parse::<AccKind>()).transpose()?;
+
+    let mut accs = account::list(&dir)?;
+    accs.retain(|a| only_platform.is_none_or(|p| a.platform == p));
+    accs.retain(|a| only_kind.is_none_or(|k| a.kind == k));
+    if accs.is_empty() {
+        println!("{} 里没有匹配的账号。先 `studio login bili` 或 `studio login douyin`。", dir.display());
+        return Ok(());
+    }
+
+    let mut bad = 0;
+    for acc in &accs {
+        match account::whoami(acc) {
+            Ok(w) => {
+                let flag = if w.logged_in {
+                    "✓"
+                } else if w.usable {
+                    "○"
+                } else {
+                    bad += 1;
+                    "✗"
+                };
+                println!(
+                    "{flag} {:<8} {:<6} {:<16} uid={:<12} {}",
+                    acc.platform.to_string(),
+                    acc.kind.as_str(),
+                    w.name.unwrap_or_else(|| "-".into()),
+                    w.uid.unwrap_or_else(|| "-".into()),
+                    w.detail
+                );
+            }
+            Err(e) => {
+                bad += 1;
+                println!("✗ {:<8} {:<6} 检查失败：{e}", acc.platform.to_string(), acc.kind.as_str());
+            }
+        }
+    }
+    if bad > 0 {
+        println!("\n{bad} 把已失效。重新 `studio login <平台> --cookie ...` 覆盖即可。");
+    }
+    println!("\n✓=登录态  ○=匿名（可用）  ✗=失效");
+    println!("抖音登录态只能在 signer 的浏览器里真验证，这里看 cookie 在不在位。");
+    Ok(())
+}
+
+fn account_cmd(args: &[String]) -> anyhow::Result<()> {
+    let dir = account::default_dir();
+    match args.get(1).map(String::as_str) {
+        Some("list") | None => {
+            let accs = account::list(&dir)?;
+            if accs.is_empty() {
+                println!("（空）{}", dir.display());
+            }
+            for a in accs {
+                println!(
+                    "{:<8} {:<6} uid={:<12} name={:<16} {} 个 cookie  {}",
+                    a.platform.to_string(),
+                    a.kind.as_str(),
+                    a.uid.unwrap_or_else(|| "-".into()),
+                    a.name.unwrap_or_else(|| "-".into()),
+                    a.cookies.len(),
+                    account::path_of(&dir, a.platform, a.kind).display()
+                );
+            }
+        }
+        Some("rm") => {
+            let platform = platform_arg(&args[1..].to_vec().into_iter().collect::<Vec<_>>())
+                .or_else(|_| opt(args, "--platform").ok_or_else(|| anyhow!("要给 --platform"))?.parse())?;
+            let kind = kind_arg(args)?;
+            if account::remove(&dir, platform, kind)? {
+                println!("已删 {platform}-{kind}");
+            } else {
+                println!("没有 {platform}-{kind}");
+            }
+        }
+        Some("path") => println!("{}", dir.display()),
+        Some(other) => return Err(anyhow!("account 只认 list / rm / path，不认 {other}")),
+    }
     Ok(())
 }
 
@@ -496,4 +757,8 @@ const USAGE: &str = "\
   studio danmaku <直播间URL> [--seconds N] [--out 文件]    弹幕实时采集（B 站）
   studio collect <URL> [--limit N] [--download DIR]       内容采集：作品列表 / 下载
                         [--engine auto|http-chunk|ytdlp] [--json] [--signer URL]
+  studio login <bili|douyin> [--kind viewer|anchor]       登录：B 站扫码 / 抖音自取匿名身份
+                        [--cookie \"k=v; k2=v2\"]          或直接粘贴浏览器 Cookie
+  studio whoami [--platform bili|douyin] [--kind K]       自检：这把 cookie 还活着吗、是谁
+  studio account list | rm --platform P [--kind K]        账号列表 / 删除
   studio mod list                                         列模块与许可证状态";
