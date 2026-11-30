@@ -1,0 +1,745 @@
+/* ============================================================================
+   潮汐 · TIDE 运营中台 —— 设计令牌与皮肤
+   三套主题：tide（潮汐，默认）/ dusk（暮色，深色）/ paper（素纸，极简）
+   切换方式：<html data-theme="dusk">；所有颜色只走变量，页面里不写死色值。
+   ========================================================================== */
+
+:root,
+[data-theme='tide'] {
+  --brand: #0e6e7e;
+  --brand-2: #11879a;
+  --brand-soft: rgba(14, 110, 126, 0.09);
+  --accent: #ff7a59;
+  --accent-soft: rgba(255, 122, 89, 0.12);
+
+  --bg: #f2f6f8;
+  --panel: #ffffff;
+  --ink: #0f1e27;
+  --ink-2: #4b5f6c;
+  --ink-3: #8aa0ad;
+  --line: #e2eaef;
+  --line-soft: #eef3f6;
+
+  --sidebar-from: #07202b;
+  --sidebar-to: #0e3444;
+  --sidebar-fg: #a9c3cd;
+  --sidebar-fg-active: #ffffff;
+  --sidebar-hover: rgba(255, 255, 255, 0.06);
+  --sidebar-active: rgba(255, 255, 255, 0.1);
+  --sidebar-line: rgba(255, 255, 255, 0.08);
+
+  --shadow-sm: 0 1px 2px rgba(15, 30, 39, 0.05);
+  --shadow-md: 0 10px 28px -16px rgba(15, 30, 39, 0.28);
+  --radius: 12px;
+  --radius-sm: 8px;
+  --chart-1: #0e6e7e;
+  --chart-2: #ff7a59;
+  --chart-3: #57b8c9;
+}
+
+[data-theme='dusk'] {
+  --brand: #35b3a6;
+  --brand-2: #4ccbbe;
+  --brand-soft: rgba(53, 179, 166, 0.14);
+  --accent: #ffb86b;
+  --accent-soft: rgba(255, 184, 107, 0.14);
+
+  --bg: #0b1116;
+  --panel: #121a20;
+  --ink: #e8eef2;
+  --ink-2: #93a6b2;
+  --ink-3: #5f7280;
+  --line: #1e2a33;
+  --line-soft: #172128;
+
+  --sidebar-from: #070d11;
+  --sidebar-to: #0c161c;
+  --sidebar-fg: #7d939f;
+  --sidebar-fg-active: #eaf6f4;
+  --sidebar-hover: rgba(255, 255, 255, 0.05);
+  --sidebar-active: rgba(53, 179, 166, 0.16);
+  --sidebar-line: rgba(255, 255, 255, 0.06);
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-md: 0 14px 34px -18px rgba(0, 0, 0, 0.7);
+  --radius: 12px;
+  --radius-sm: 8px;
+  --chart-1: #35b3a6;
+  --chart-2: #ffb86b;
+  --chart-3: #6aa7d8;
+}
+
+[data-theme='paper'] {
+  --brand: #2f6fed;
+  --brand-2: #4a83f0;
+  --brand-soft: rgba(47, 111, 237, 0.08);
+  --accent: #111111;
+  --accent-soft: rgba(17, 17, 17, 0.06);
+
+  --bg: #faf9f6;
+  --panel: #ffffff;
+  --ink: #141414;
+  --ink-2: #5a5a5a;
+  --ink-3: #9a9a9a;
+  --line: #e7e4dd;
+  --line-soft: #f2efe9;
+
+  --sidebar-from: #ffffff;
+  --sidebar-to: #ffffff;
+  --sidebar-fg: #6b6b6b;
+  --sidebar-fg-active: #111111;
+  --sidebar-hover: #f5f3ee;
+  --sidebar-active: #eef2fe;
+  --sidebar-line: #e7e4dd;
+
+  --shadow-sm: 0 1px 2px rgba(20, 20, 20, 0.04);
+  --shadow-md: 0 8px 24px -18px rgba(20, 20, 20, 0.24);
+  --radius: 10px;
+  --radius-sm: 8px;
+  --chart-1: #2f6fed;
+  --chart-2: #111111;
+  --chart-3: #9db8f5;
+}
+
+/* ---- Element Plus 映射：让组件库跟着皮肤走 ---- */
+:root,
+[data-theme='tide'] {
+  --el-color-primary: #0e6e7e;
+  --el-color-primary-light-3: #3f8b99;
+  --el-color-primary-light-5: #6fa8b3;
+  --el-color-primary-light-7: #a0c5cd;
+  --el-color-primary-light-8: #b8d4da;
+  --el-color-primary-light-9: #d0e3e7;
+  --el-color-primary-dark-2: #0b5865;
+  --el-bg-color: #ffffff;
+  --el-bg-color-overlay: #ffffff;
+  --el-text-color-primary: #0f1e27;
+  --el-text-color-regular: #4b5f6c;
+  --el-border-color: #e2eaef;
+  --el-border-color-light: #eef3f6;
+  --el-fill-color-blank: #ffffff;
+}
+[data-theme='dusk'] {
+  --el-color-primary: #35b3a6;
+  --el-color-primary-light-3: #57c3b8;
+  --el-color-primary-light-5: #7ad2c9;
+  --el-color-primary-light-7: #9de1da;
+  --el-color-primary-light-8: #aee9e3;
+  --el-color-primary-light-9: #121a20;
+  --el-color-primary-dark-2: #2a8f85;
+  --el-bg-color: #121a20;
+  --el-bg-color-overlay: #16202a;
+  --el-text-color-primary: #e8eef2;
+  --el-text-color-regular: #93a6b2;
+  --el-border-color: #1e2a33;
+  --el-border-color-light: #172128;
+  --el-fill-color-blank: #121a20;
+  --el-text-color-placeholder: #5f7280;
+}
+[data-theme='paper'] {
+  --el-color-primary: #2f6fed;
+  --el-color-primary-light-3: #5b8cef;
+  --el-color-primary-light-5: #87a9f3;
+  --el-color-primary-light-7: #b3c6f7;
+  --el-color-primary-light-8: #c9d6f9;
+  --el-color-primary-light-9: #dfe8fb;
+  --el-color-primary-dark-2: #2659be;
+  --el-bg-color: #ffffff;
+  --el-text-color-primary: #141414;
+  --el-text-color-regular: #5a5a5a;
+  --el-border-color: #e7e4dd;
+  --el-fill-color-blank: #ffffff;
+}
+
+/* ---- 基础 ---- */
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  transition: background 0.35s ease, color 0.25s ease;
+}
+* {
+  box-sizing: border-box;
+}
+
+/* ---- 页卡与页头 ---- */
+.page-card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 18px 20px;
+  box-shadow: var(--shadow-sm);
+  transition: box-shadow 0.28s ease, transform 0.28s ease, border-color 0.28s ease;
+}
+.page-card:hover {
+  box-shadow: var(--shadow-md);
+}
+
+.page-title {
+  font-size: 18px;
+  font-weight: 600;
+  margin: 0 0 14px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  position: relative;
+  padding-left: 12px;
+  color: var(--ink);
+}
+/* 标题前的竖条：从金色改成珊瑚到主色的渐变，键盘焦点下也会亮 */
+.page-title::before {
+  content: '';
+  width: 3px;
+  height: 16px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, var(--accent), var(--brand));
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+}
+.chart-block .page-title {
+  color: var(--ink);
+}
+.chart-block .page-title::before {
+  background: linear-gradient(180deg, var(--brand-2), var(--accent));
+}
+
+/* ---- 筛选栏 ---- */
+.filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 14px;
+}
+.filter-label {
+  color: var(--ink-2);
+  font-size: 13px;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+}
+.filter-bar .el-input,
+.filter-bar .el-select,
+.filter-bar .el-date-editor {
+  width: var(--ctl-md);
+}
+.filter-bar .el-input__wrapper,
+.filter-bar .el-select__wrapper,
+.filter-bar .el-date-editor,
+.filter-bar .el-input-number {
+  height: 32px;
+  min-height: 32px;
+}
+.filter-bar .el-select.is-multiple .el-select__wrapper {
+  min-height: 32px;
+  max-height: 32px;
+  overflow: hidden;
+  align-items: center;
+}
+.filter-bar .el-date-editor {
+  width: var(--ctl-date);
+}
+.filter-bar .el-button {
+  flex-shrink: 0;
+}
+
+/* ---- 指标卡 ---- */
+.metric-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+}
+.metric-card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+  position: relative;
+  overflow: hidden;
+  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.25s ease,
+    border-color 0.25s ease;
+}
+/* 顶部一道极细的「潮线」，hover 时铺满 */
+.metric-card::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 100%;
+  top: 0;
+  height: 2px;
+  background: linear-gradient(90deg, var(--brand), var(--accent));
+  transition: right 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.metric-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
+  border-color: transparent;
+}
+.metric-card:hover::after {
+  right: 0;
+}
+.metric-card .label,
+.metric-card .k {
+  color: var(--ink-2);
+  font-size: 12px;
+  letter-spacing: 0.2px;
+}
+.metric-card .value,
+.metric-card .v {
+  font-size: 24px;
+  font-weight: 650;
+  margin-top: 6px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  letter-spacing: -0.3px;
+}
+.metric-card .sub,
+.metric-card .m {
+  color: var(--ink-3);
+  font-size: 12px;
+  margin-top: 6px;
+}
+.money {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+/* 原来的金色流水光效换成主色微光，保留类名以兼容旧页面 */
+.gold-glow {
+  animation: tideGlow 6s ease-in-out infinite;
+}
+@keyframes tideGlow {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.72;
+  }
+}
+
+/* ---- 表格 ---- */
+.el-table {
+  --el-table-border-color: var(--line);
+  --el-table-header-bg-color: var(--line-soft);
+  --el-table-header-text-color: var(--ink-2);
+  --el-table-row-hover-bg-color: var(--brand-soft);
+  background: transparent;
+  font-size: 13px;
+}
+.el-table th.el-table__cell {
+  font-weight: 550;
+}
+.el-table td.el-table__cell,
+.el-table th.el-table__cell {
+  border-bottom: 1px solid var(--line);
+}
+.el-pagination {
+  margin-top: 14px;
+  justify-content: flex-end;
+}
+
+/* ---- 按钮 ---- */
+.el-button {
+  border-radius: var(--radius-sm);
+  min-height: 32px;
+  transition: transform 0.12s ease, box-shadow 0.2s ease, background-color 0.2s ease;
+}
+.el-button:active {
+  transform: scale(0.985);
+}
+.el-button--primary {
+  --el-button-bg-color: var(--brand);
+  --el-button-border-color: var(--brand);
+  --el-button-hover-bg-color: var(--brand-2);
+  --el-button-hover-border-color: var(--brand-2);
+  --el-button-text-color: #ffffff;
+  --el-button-hover-text-color: #ffffff;
+  box-shadow: 0 2px 8px -4px var(--brand);
+}
+.el-button--danger {
+  --el-button-border-color: #e5484d;
+  --el-button-text-color: #e5484d;
+}
+.el-button--warning {
+  --el-button-bg-color: var(--accent);
+  --el-button-border-color: var(--accent);
+  --el-button-hover-bg-color: var(--accent);
+  --el-button-hover-border-color: var(--accent);
+  --el-button-text-color: #fff;
+}
+.el-input__wrapper,
+.el-select__wrapper,
+.el-textarea__inner {
+  border-radius: var(--radius-sm);
+}
+
+/* 表格操作列：浅底描边小按钮 */
+.tbl-ops {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+.tbl-ops .el-button {
+  padding: 3px 12px;
+  min-height: 28px;
+  font-size: 13px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  font-weight: 500;
+  line-height: 1;
+  transition: all 0.18s ease;
+}
+.tbl-ops .op-view {
+  color: var(--brand);
+  background: var(--brand-soft);
+  border-color: rgba(14, 110, 126, 0.28);
+}
+.tbl-ops .op-edit,
+.tbl-ops .op-primary {
+  color: var(--brand);
+  background: var(--brand-soft);
+  border-color: rgba(14, 110, 126, 0.28);
+}
+.tbl-ops .op-danger {
+  color: #e5484d;
+  background: rgba(229, 72, 77, 0.08);
+  border-color: rgba(229, 72, 77, 0.3);
+}
+.tbl-ops .el-button:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-sm);
+}
+
+.watermark-badge {
+  color: var(--brand);
+  border: 1px solid rgba(14, 110, 126, 0.35);
+  border-radius: 4px;
+  font-size: 11px;
+  padding: 0 6px;
+  margin-left: 6px;
+}
+
+/* 筛选控件宽度令牌 */
+:root {
+  --ctl-sm: 150px;
+  --ctl-md: 190px;
+  --ctl-lg: 240px;
+  --ctl-date: 300px;
+  --ctl-btn: 88px;
+}
+
+/* ============================================================================
+   艺术层：主视觉带、微排版、纸感表面
+   目标：一屏里只有一个焦点（大数字），其余信息退到次级；让「潮汐」出现在版式里，
+        而不只是名字里。
+   ========================================================================== */
+
+/* ---- 微标签：11px、加大字距、弱化颜色 ---- */
+.micro,
+.hero-label,
+.chip-label {
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  font-weight: 500;
+}
+
+/* ---- 主视觉带 ---- */
+.hero {
+  position: relative;
+  margin-bottom: 14px;
+  display: grid;
+  grid-template-columns: minmax(280px, 1.1fr) 1fr;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  overflow: hidden;
+  background: linear-gradient(115deg, var(--panel) 42%, var(--brand-soft) 128%);
+  isolation: isolate;
+}
+/* 顶部一道潮线：品牌色 → 珊瑚 → 透明 */
+.hero::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 2px;
+  background: linear-gradient(90deg, var(--brand), var(--accent) 58%, transparent);
+  opacity: 0.9;
+}
+/* 右下角一层极淡的潮汐弧光 */
+.hero::after {
+  content: '';
+  position: absolute;
+  right: -120px;
+  bottom: -160px;
+  width: 420px;
+  height: 420px;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--brand-soft) 0%, transparent 68%);
+  z-index: -1;
+}
+.hero-main {
+  padding: 24px 26px 22px;
+}
+.hero-num {
+  font-size: 52px;
+  line-height: 1;
+  font-weight: 700;
+  letter-spacing: -2px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  margin: 10px 0 12px;
+}
+.hero-num small {
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--ink-3);
+  margin-left: 8px;
+}
+.hero-foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.hero-delta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+  font-size: 12px;
+}
+.hero-hint {
+  color: var(--ink-3);
+}
+.hero-side {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  align-items: stretch;
+  border-left: 1px solid var(--line);
+  background: color-mix(in srgb, var(--panel) 72%, transparent);
+}
+.hero-stat {
+  padding: 20px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  justify-content: center;
+  border-right: 1px solid var(--line);
+  transition: background 0.25s ease;
+}
+.hero-stat:last-child {
+  border-right: 0;
+}
+.hero-stat:hover {
+  background: var(--brand-soft);
+}
+.chip-num {
+  font-size: 22px;
+  font-weight: 650;
+  letter-spacing: -0.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.chip-sub {
+  font-size: 11px;
+  color: var(--ink-3);
+}
+
+/* ---- 页卡：从「描边盒子」改成「纸片」 ---- */
+.page-card {
+  border-color: var(--line-soft);
+  border-radius: 14px;
+  box-shadow: 0 1px 0 rgba(15, 30, 39, 0.02), 0 12px 32px -28px rgba(15, 30, 39, 0.35);
+}
+.page-card:hover {
+  border-color: var(--line);
+}
+
+/* ---- 顶栏：底部换成一像素潮线，去掉生硬的分割 ---- */
+.header::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--brand), var(--accent), transparent);
+  opacity: 0.35;
+}
+
+/* ---- 侧栏：分组名做微排版，行高收紧 ---- */
+.menu :deep(.el-sub-menu__title span),
+.menu :deep(.el-sub-menu__title) {
+  letter-spacing: 0.04em;
+}
+.menu :deep(.el-sub-menu) {
+  margin-top: 6px;
+}
+.menu :deep(.el-sub-menu__title) {
+  font-size: 12px;
+  opacity: 0.72;
+  letter-spacing: 0.1em;
+}
+.menu :deep(.el-sub-menu__title:hover) {
+  opacity: 1;
+}
+
+/* ---- 响应式：窄屏把主视觉带压成一列 ---- */
+@media (max-width: 1080px) {
+  .hero {
+    grid-template-columns: 1fr;
+  }
+  .hero-side {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+  .hero-num {
+    font-size: 42px;
+  }
+}
+
+/* ============================================================================
+   页头（PageHeader）——31 个页面共用，之前重写皮肤时漏了这组，补齐并重做层级：
+   标题行（标题 + 右侧操作）→ 可选说明 → 分隔线 + 筛选栏
+   ========================================================================== */
+.page-header {
+  margin-bottom: 16px;
+}
+.ph-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 34px;
+}
+.ph-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: -0.4px;
+  color: var(--ink);
+  position: relative;
+  padding-left: 13px;
+  min-width: 0;
+}
+.ph-title::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 6px;
+  bottom: 4px;
+  width: 3px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, var(--accent), var(--brand));
+}
+.ph-back {
+  cursor: pointer;
+  color: var(--ink-3);
+  display: inline-flex;
+  align-items: center;
+  transition: color 0.18s ease, transform 0.18s ease;
+}
+.ph-back:hover {
+  color: var(--brand);
+  transform: translateX(-2px);
+}
+.ph-crumb,
+.ph-crumb-item,
+.ph-sep {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink-3);
+  letter-spacing: 0;
+}
+.ph-sep {
+  margin: 0 2px;
+  opacity: 0.6;
+}
+.ph-current {
+  font-size: 20px;
+  font-weight: 650;
+  color: var(--ink);
+}
+.ph-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+.ph-desc {
+  margin-top: 8px;
+  padding-left: 13px;
+  color: var(--ink-2);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.ph-toolbar {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line-soft);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+/* 主视觉带右侧三格：收窄到 520px，避免大屏上被拉成一排空白 */
+.hero-side {
+  max-width: 560px;
+  justify-self: end;
+  width: 100%;
+}
+@media (max-width: 1280px) {
+  .hero-side { max-width: none; }
+}
+
+/* 英雄区里的潮汐纹：极淡、缓慢横移，只做纹理不抢焦点 */
+.hero-main {
+  position: relative;
+  overflow: hidden;
+}
+.hero-wave {
+  position: absolute;
+  right: -6%;
+  bottom: -18%;
+  width: 62%;
+  height: 92%;
+  pointer-events: none;
+  opacity: 0.5;
+  z-index: 0;
+}
+.hero-wave .w {
+  fill: none;
+  stroke: var(--brand);
+  stroke-width: 1.4;
+  stroke-linecap: round;
+}
+.hero-wave .w1 { opacity: 0.34; animation: tideDrift 18s linear infinite; }
+.hero-wave .w2 { opacity: 0.2; animation: tideDrift 26s linear infinite reverse; }
+.hero-wave .w3 { opacity: 0.12; animation: tideDrift 34s linear infinite; }
+@keyframes tideDrift {
+  from { transform: translateX(0); }
+  to { transform: translateX(-42px); }
+}
+.hero-main > *:not(.hero-wave) {
+  position: relative;
+  z-index: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hero-wave .w { animation: none; }
+}

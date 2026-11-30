@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>紫色主题 · 整页配色方案（8套）＋ 提交偏好</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:"PingFang SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased;background:#e9e6ee;color:#2b2b3a;font-size:14px;padding:2rem}
+.head{max-width:1160px;margin:0 auto 1.5rem}
+.head h1{font-size:1.55rem}
+.head p{color:#6f6b83;margin-top:.3rem}
+.schemes{max-width:1160px;margin:0 auto}
+.block{margin-bottom:2.2rem}
+.block>h2{font-size:1.15rem;margin:0 0 .5rem;display:flex;align-items:center;gap:.6rem;flex-wrap:wrap}
+.block>h2::before{content:"";width:5px;height:18px;border-radius:2px;background:#c9a24b}
+.why{font-size:13px;color:#4a4558;line-height:1.65;margin-bottom:.7rem;border-left:3px solid var(--gold,#c9a24b);background:#fff;border-radius:8px;padding:.5rem .9rem}
+.page{display:grid;grid-template-columns:185px 1fr;border-radius:14px;overflow:hidden;box-shadow:0 18px 50px -20px rgba(0,0,0,.32);height:500px}
+.side{display:flex;flex-direction:column;padding:16px 12px}
+.side .logo{font-weight:700;font-size:13px;margin:0 8px 14px}
+.item{padding:8px 10px;margin:2px 0;border-radius:8px;font-size:12.5px;color:var(--nav-muted)}
+.item.active{background:var(--nav-active-bg);color:var(--nav-active);font-weight:600}
+.main{display:flex;flex-direction:column;background:var(--bg)}
+.top{height:48px;display:flex;align-items:center;justify-content:space-between;padding:0 18px;border-bottom:1px solid var(--line);background:var(--top-bg)}
+.top b{font-size:14px;color:var(--ink)}
+.bodyel{padding:14px 18px;overflow:hidden}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:12px}
+.kpi{background:#fff;border-radius:10px;padding:10px 12px;box-shadow:0 1px 3px var(--shad)}
+.kpi .l{font-size:11px;margin-bottom:4px;font-weight:600;color:var(--kpi-lab)}
+.kpi .v{font-size:20px;font-weight:700;color:var(--ink)}
+.chart2{display:grid;grid-template-columns:1.4fr 1fr;gap:10px;margin-bottom:12px}
+.card{background:#fff;border-radius:10px;padding:10px 12px;box-shadow:0 1px 3px var(--shad)}
+.card .t{font-size:12px;font-weight:600;color:var(--card-t);margin-bottom:8px;display:flex;align-items:center;gap:6px}
+.card .t::before{content:"";width:3px;height:12px;border-radius:2px;background:var(--gold)}
+.bar{display:flex;align-items:flex-end;gap:6px;height:64px}
+.bar i{flex:1;border-radius:4px 4px 0 0;background:var(--bar);min-width:3px}
+.barl{display:flex;flex-direction:column;gap:7px}
+.barl div{height:12px;border-radius:6px;background:var(--barl)}
+.tbl tr{height:26px}.tbl td{padding:2px 4px;font-size:11.5px;color:var(--ink-2)}
+.tbl .g{color:var(--gold);font-weight:600}
+/* 提交表单 */
+.form{max-width:760px;margin:0 auto 3rem;background:#fff;border-radius:16px;padding:2rem 1.8rem;box-shadow:0 18px 50px -24px rgba(0,0,0,.35)}
+.form h2{font-size:1.3rem;margin-bottom:1rem;text-align:center}
+.filed{display:grid;grid-template-columns:190px 1fr;gap:10px;align-items:center;margin-bottom:14px}
+.lab{font-size:13px;color:#5d5870;font-weight:600}
+.help{font-size:11.5px;color:#b3aec4;margin-top:3px}
+.in{width:100%;border:1px solid #e2dcee;border-radius:8px;padding:9px 12px;font-size:13px;outline:none}
+.in:focus{border-color:#8a6bca;box-shadow:0 0 0 3px rgba(138,107,202,.12)}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{padding:6px 14px;border-radius:999px;border:1px solid #e2dcee;font-size:12.5px;cursor:pointer;background:#fff;transition:.15s}
+.chip.on{background:#5d3a8e;color:#f3e9a8;border-color:#5d3a8e}
+.filebox{border:2px dashed #d9cdef;border-radius:10px;padding:16px;text-align:center;color:#8a86a0;font-size:12.5px;cursor:pointer}
+.btn{width:100%;background:linear-gradient(90deg,#5d3a8e,#7c5cc4);color:#f3e9a8;border:none;border-radius:10px;padding:13px;font-size:15px;font-weight:700;cursor:pointer;margin-top:6px}
+.btn:hover{filter:brightness(1.05)}
+.result{margin-top:16px;display:none;background:#f6f1fa;border:1px solid #e0d5f0;border-radius:10px;padding:14px}
+.result pre{white-space:pre-wrap;font-size:12px;color:#443c5c;font-family:inherit;margin-bottom:10px}
+@media (max-width:900px){.page{grid-template-columns:1fr}.side{display:none}.filed{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="head">
+  <h1>紫色主题 · 整页配色方案（8 套）</h1>
+  <p>择你喜欢的一套，填写底部《我的品牌偏好》并附上品牌 PPT/Logo 图片，设计师会按你的品牌属性为你定制紫色系搭配。</p>
+</div>
+
+<div class="schemes" id="schemes"></div>
+
+<div class="form" id="form">
+  <h2>〇、告诉我你的品牌，我为你定制</h2>
+  <div class="filed"><div class="lab">公司与品牌名称</div><div><input class="in" id="f_brand" placeholder="例：深业置地"/></div></div>
+  <div class="filed"><div class="lab">所属行业 / 业务领域</div><div><input class="in" id="f_industry" placeholder="例：房地产 / 直播营销"/></div></div>
+  <div class="filed"><div class="lab">主要目标客群</div><div><input class="in" id="f_audience" placeholder="例：都市白领购房者"/></div></div>
+  <div class="filed"><div class="lab">品牌现有主色 / Logo 色</div><div><input class="in" id="f_color" placeholder="如有（选填）：深蓝 / 玫粉 / 无"/></div></div>
+  <div class="filed"><div class="lab">期望的风格（可多选）</div><div class="chips" id="chips"></div></div>
+  <div class="filed"><div class="lab">最希望用户看到的印象<span class="help">一句话</span></div><div><input class="in" id="f_mood" placeholder="例：稳重专业又透露高级感"/></div></div>
+  <div class="filed"><div class="lab">其他备注</div><div><textarea class="in" id="f_note" rows="2" placeholder="（选填）"></textarea></div></div>
+  <div class="filed"><div class="lab">上传品牌资料<span class="help">可选 PPT / Logo / 图片（本地预览，发送时一并附带）</span></div>
+    <div class="filebox" id="filebox">点击选择 / 拖拽多张图片、PDF、PPT<p id="filelist" style="margin-top:8px;font-size:11.5px;color:#7c62b0"></p></div>
+    <input type="file" id="f_files" multiple accept="image/*,.pdf,.ppt,.pptx" style="display:none"/>
+  </div>
+  <button class="btn" id="submit">生成《品牌偏好单》并复制 / 下载</button>
+  <div class="result" id="result"><pre id="resultText"></pre>
+    <div style="display:flex;gap:10px"><button class="btn" style="background:#5d3a8e" onclick="copyRes()">复制</button><button class="btn" style="background:#5d3a8e" onclick="downloadRes()">下载 .txt</button></div>
+  </div>
+  <p style="font-size:11.5px;color:#b3aec4;margin-top:12px">提交方式：点上方按钮生成偏好单 → 复制或下载 → 把偏好单<b>连同你上传的品牌资料</b>一并发回给对接人 / 设计师即可。</p>
+</div>
+
+<script>
+var STYLES=['权威信任','年轻活力','亲和温暖','科技未来','奢华高端','简约克制','稳重商务','清新自然'];
+var chipsBox=document.getElementById('chips');
+STYLES.forEach(function(s){var b=document.createElement('span');b.className='chip';b.textContent=s;b.onclick=function(){b.classList.toggle('on');};chipsBox.appendChild(b);});
+var selectedStyles=function(){return Array.prototype.filter.call(chipsBox.children,function(c){return c.classList.contains('on');}).map(function(c){return c.textContent;});};
+
+var SCHEMES=[
+{id:'A',name:'A · 深紫高定',tag:'深紫侧栏 + 白卡 + 金',sw:['#2a1a4a','#6b46c1','#c9a24b','#f6f1fa','#ffffff'],vars:{navMuted:'#b9aecf',navActBg:'#3b2a63',navAct:'#f3e9a8',bg:'#f6f1fa',topBg:'#fff',ink:'#251a3d',ink2:'#5b5470',ink3:'#9a94ac',line:'#ece6f2',kpiLab:'#8a76b8',cardT:'#251a3d',gold:'#c9a24b',bar:'#6b46c1',barl:'#e2d8f2',shad:'rgba(50,30,90,.10)'},side:'#2a1a4a',
+why:['为什么这么配：用最深的松石紫(#2a1a4a)做侧栏，压住整个界面重心，白色卡片浮在上面形成强对比；金色只用于数据与强调，是典型的高定配色，视觉冲击与仪式感并存。','适合场景：面向高大上定位、重视品牌质感与高级感的客户；老板/高层汇报、对外招商、商务签约类的界面。']},
+{id:'B',name:'B · 同系浅紫',tag:'统一浅紫色系',sw:['#5d3a8e','#c9a24b','#efe8fa','#ffffff'],vars:{navMuted:'#8d86a8',navActBg:'#efe6fb',navAct:'#5d3a8e',bg:'#efe8fa',topBg:'#fff',ink:'#2f2a3d',ink2:'#6e6680',ink3:'#a29aae',line:'#e3dcf0',kpiLab:'#8a7bb8',cardT:'#2f2a3d',gold:'#c9a24b',bar:'#5d3a8e',barl:'#e2d6f5',shad:'rgba(70,40,120,.10)'},side:'#fff',
+why:['为什么这么配：全界面统一在【浅紫−紫−深紫】同色系里，金只在小标题与数据上点睛，整体柔和干净、和谐统一、无杂色。','适合场景：希望耐看、不抢眼、长时间使用不疲劳的团队内部系统；追求优雅低调的客户。']},
+{id:'C',name:'C · 浓墨奢金',tag:'深紫黑渐变 + 古金',sw:['#1a1230','#d4af37','#2f2150','#fff'],vars:{navMuted:'#b8b0cf',navActBg:'#3a2c60',navAct:'#f3d98a',bg:'#f7f4ef',topBg:'#fff',ink:'#201a3a',ink2:'#5c5670',ink3:'#99929f',line:'#e6e0dc',kpiLab:'#a08d4a',cardT:'#201a3a',gold:'#c39c2e',bar:'#3a2c60',barl:'#e3dbca',shad:'rgba(40,25,70,.10)'},side:'linear-gradient(180deg,#1a1230,#2f2150)',
+why:['为什么这么配：从墨黑紫渐变到深紫的侧栏 + 暖白内容 + 古金数据，是「帝王级」配色逻辑——紫代表尊贵、金代表财富，视觉最昂贵。','适合场景：金融、高端地产、会所、家族办公室等讲究「贵」与「传承感」的客户。']},
+{id:'D',name:'D · 紫白轻奢',tag:'亮紫强调 + 白卡',sw:['#6b46c1','#d9b25a','#f9f6ff','#fff'],vars:{navMuted:'#8a86a0',navActBg:'#eee6fb',navAct:'#6b46c1',bg:'#f7f4fb',topBg:'#fff',ink:'#2a2140',ink2:'#6b6680',ink3:'#9d97b0',line:'#ece7f2',kpiLab:'#6b46c1',cardT:'#2a2140',gold:'#c9a24b',bar:'#6b46c1',barl:'#e8e0f5',shad:'rgba(80,50,150,.08)'},side:'#fff',
+why:['为什么这么配：白色为主、纯度高一点的亮紫(#6b46c1)做强调与图表主色，金作为点缀，清爽现代、好阅读。','适合场景：互联网/年轻团队、移动端友好的界面；追求干净明亮的客户。']},
+{id:'E',name:'E · 银紫贵族',tag:'冷银灰 + 薰衣紫',sw:['#3b2c52','#9b93c9','#d8d2 e6'.replace(' ',''),'#c9a24b','#ffffff'],vars:{navMuted:'#a9a2c4',navActBg:'#ece7f7',navAct:'#43336b',bg:'#f0eef6',topBg:'#fff',ink:'#2c2940',ink2:'#625e78',ink3:'#9c97ae',line:'#e5e1ee',kpiLab:'#7c6fa8',cardT:'#2c2940',gold:'#c0a04a',bar:'#7c6fa8',barl:'#e2ddf2',shad:'rgba(70,55,120,.08)'},side:'#f0eef6',
+why:['为什么这么配：中性偏冷的银灰底 + 薰衣草紫 + 一抹低调金，比纯浅紫更「冷冽高级」，有种高档百货的克制感。','适合场景：面向时尚、轻奢、女性客群；或希望「冷静理性又不失精致」的客户。']},
+{id:'F',name:'F · 葡萄醇厚',tag:'浓葡萄紫主调',sw:['#56276e','#8a3fa0','#cfe0ff','#e9b35a','#fff'],vars:{navMuted:'#cfbe e0'.replace(' ',''),navActBg:'#3f1e52',navAct:'#f0d68f',bg:'#f5effa',topBg:'#fff',ink:'#2b1f3a',ink2:'#5f5272',ink3:'#9c92ab',line:'#e7dded',kpiLab:'#7a3f96',cardT:'#2b1f3a',gold:'#e9b35a',bar:'#8a3fa0',barl:'#e7d7ee',shad:'rgba(90,30,120,.12)'},side:'#56276e',
+why:['为什么这么配：以饱满的葡萄紫为主调，深紫侧栏 + 亮紫图表，暖金做点睛，浓郁、辨识度高、有内容感。','适合场景：品牌本身就是紫色/女性向、美妆、时尚、创意行业；想要「一眼记住」的客户。']},
+{id:'G',name:'G · 蓝紫科技',tag:'偏蓝紫 + 玻取决',sw:['#23245a','#4f46a9','#3b82f6','#c9a24b','#fff'],vars:{navMuted:'#aab0d8',navActBg:'#2f2f74',navAct:'#cdd6ff',bg:'#eef1fb',topBg:'#fff',ink:'#26284a',ink2:'#5a5d85',ink3:'#9699bb',line:'#e0e4f5',kpiLab:'#5b6ac9',cardT:'#26284a',gold:'#c9a24b',bar:'#5b6ac9',barl:'#dde3f8',shad:'rgba(50,70,180,.10)'},side:'linear-gradient(180deg,#23245a,#3b3a8e)',
+why:['为什么这么配：在紫色里押入蓝（indigo），冷峻、科技、理性，配合少量金做温度，整体像「智慧系统」。','适合场景：金融科技、SaaS、AI/数据平台等重科技感场景；希望「专业、智能、可信」的客户。']},
+{id:'H',name:'H · 墨调暖金',tag:'墨紫黑 + 暖金大面积',sw:['#191226','#c9a24b','#e8c76b','#f6f1e6','#fff'],vars:{navMuted:'#b3a98d',navActBg:'#3a2c1e',navAct:'#f0d9a0',bg:'#f8f4ea',topBg:'#fff',ink:'#2a2230',ink2:'#6a6350',ink3:'#a29c8a',line:'#e9e2d2',kpiLab:'#a98b3d',cardT:'#2a2230',gold:'#b8893a',bar:'#7a5a24',barl:'#ede2c4',shad:'rgba(90,60,30,.08)'},side:'linear-gradient(180deg,#191226,#4a3724)',
+why:['为什么这么配：墨紫黑搭暖金、暖白底，是一种偏「复古奢品」的视觉——紫做骨、金做面，沉稳贵气又自带温度。','适合场景：酒店、地产样板间、高端会籍、老字号升级；重视「质感+温暖人情味」的客户。']}
+];
+
+function renderScheme(s){
+  var h=document.createElement('div');h.className='block';h.id=s.id;
+  var top='<h2>'+s.name+' <span style="margin-left:auto;display:inline-flex;gap:6px;font-size:12px;color:#8a87a0">'+s.sw.map(function(c){return '<i style="width:18px;height:18px;border-radius:50%;display:inline-block;border:1px solid rgba(0,0,0,.08);background:'+c+'""></i>';}).join('')+'</span></h2>';
+  var why=s.why.map(function(t){return '<div class="why" style="--gold:'+s.vars.gold+'">'+t+'</div>';}).join('');
+  var sideLogo='<div class="side" style="background:'+s.side+'"><div class="logo" style="color:'+(s.id==='B'||s.id==='D'||s.id==='E'?'#2c2940':'#fff')+'">直播运营平台</div>'
+    +['工作台','数据分析','直播管理','线索中心'].map(function(n,i){return '<div class="item'+(i===1?' active':'')+'">'+(i===1?'<small>'+n+'</small>':n)+'</div>';}).join('')+'</div>';
+  var body='<div class="top"><b style="color:'+s.vars.ink+'">运营总览</b><span style="color:'+s.vars.ink3+';font-size:12px">投入产出</span></div>'
+    +'<div class="bodyel">'
+    +'<div class="kpis">'
+    +'<div class="kpi"><div class="l">总投入</div><div class="v" style="color:'+s.vars.gold+'">¥183,240</div></div>'
+    +'<div class="kpi"><div class="l">CPL</div><div class="v">¥42.6</div></div>'
+    +'<div class="kpi"><div class="l">加权ROI</div><div class="v" style="color:'+s.vars.bar+'">3.86×</div></div>'
+    +'<div class="kpi"><div class="l">留资</div><div class="v">1,823</div></div></div>'
+    +'<div class="chart2">'
+    +'<div class="card"><div class="t">花费趋势 · 实际消耗</div><div class="bar">'+[55,70,60,85,75,95].map(function(x){return '<i style="height:'+x+'%"></i>';}).join('')+'</div></div>'
+    +'<div class="card"><div class="t">渠道 ROI 排名</div><div class="barl"><div style="background:linear-gradient(90deg,'+s.vars.gold+','+s.vars.bar+');width:84%"></div><div style="background:'+s.vars.bar+';width:62%"></div><div style="background:'+s.vars.ink3+';width:44%"></div><div style="background:'+s.vars.gold+';width:30%"></div></div></div></div>'
+    +'<div class="card"><div class="t">场次明细</div><table class="tbl" width="100%"><tr><td>#1 主推场</td><td>抖音</td><td class="g">¥28,400</td><td>520</td><td class="g">2.1×</td></tr><tr><td>#2 高转化</td><td>视频号</td><td class="g">¥19,800</td><td>410</td><td class="g">1.8×</td></tr><tr><td>#3 新客引流</td><td>小红书</td><td class="g">¥12,600</td><td>180</td><td class="g">1.2×</td></tr></table></div>'
+    +'</div>';
+  var page=document.createElement('div');page.className='page';page.style.cssText='--nav-muted:'+s.vars.navMuted+';--nav-active-bg:'+s.vars.navActBg+';--nav-active:'+s.vars.navAct+';--bg:'+s.vars.bg+';--top-bg:'+s.vars.topBg+';--ink:'+s.vars.ink+';--ink-2:'+s.vars.ink2+';--ink-3:'+s.vars.ink3+';--line:'+s.vars.line+';--kpi-lab:'+s.vars.kpiLab+';--card-t:'+s.vars.cardT+';--gold:'+s.vars.gold+';--bar:'+s.vars.bar+';--barl:'+s.vars.barl+';--shad:'+s.vars.shad;
+  page.innerHTML=sideLogo+'<div class="main">'+body+'</div>';
+  h.innerHTML=top+why;h.appendChild(page);
+  return h;
+}
+SCHEMES.forEach(function(s){document.getElementById('schemes').appendChild(renderScheme(s));});
+
+// 文件上传预览
+var fb=document.getElementById('filebox'),input=document.getElementById('f_files'),names=[];
+fb.onclick=function(){input.click();};
+input.onchange=function(){names=Array.from(input.files).map(function(f){return f.name;});document.getElementById('filelist').textContent=names.length?('已选 '+names.length+' 个：'+names.join('、')):'';};
+
+function build(){
+  var lines=[];
+  lines.push('品牌偏好单 / THEME BRIEF');
+  lines.push('--------------------------------');
+  lines.push('公司/品牌：'+document.getElementById('f_brand').value||'(未填)');
+  lines.push('行业领域：'+document.getElementById('f_industry').value||'(未填)');
+  lines.push('目标客群：'+document.getElementById('f_audience').value||'(未填)');
+  lines.push('品牌主色/Logo色：'+document.getElementById('f_color').value||'(未填)');
+  var st=selectedStyles();lines.push('期望风格：'+ (st.length?st.join('、'):'(未选)'));
+  lines.push('期望印象：'+document.getElementById('f_mood').value||'(未填)');
+  var nt=document.getElementById('f_note').value;if(nt)lines.push('备注：'+nt);
+  lines.push('已附品牌资料：'+(names.length?names.join('、'):'(无，请发送时一并附上)'));
+  return lines.join('\n');
+}
+function showRes(){var t=build();document.getElementById('resultText').textContent=t;document.getElementById('result').style.display='block';}
+function copyRes(){navigator.clipboard.writeText(build());alert('已复制，发送给设计师即可');}
+function downloadRes(){var blob=new Blob([build()],{type:'text/plain;charset=utf-8'});var a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='品牌偏好单.txt';a.click();}
+document.getElementById('submit').onclick=showRes;
+</script>
+</body>
+</html>

@@ -6,3 +6,8 @@
 /.scratch
 .DS_Store
 /old
+/webapp/node_modules
+/webapp/dist
+/.gocache
+/data
+node_modules

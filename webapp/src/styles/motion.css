@@ -1,0 +1,174 @@
+/* ============================================================================
+   潮汐 · 动效层
+   原则：只动 transform / opacity / filter，时长 180–560ms，曲线统一 ease-out-expo；
+        系统开启「减少动态效果」时全部退化为静止。
+   ========================================================================== */
+
+:root {
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-spring: cubic-bezier(0.22, 1.4, 0.36, 1);
+  --dur-1: 180ms;
+  --dur-2: 320ms;
+  --dur-3: 560ms;
+}
+
+/* ---- 1. 路由切换：整页上浮淡入 ---- */
+.page-enter-active {
+  transition: opacity var(--dur-2) var(--ease-out-expo),
+    transform var(--dur-2) var(--ease-out-expo);
+}
+.page-leave-active {
+  transition: opacity 120ms ease-in, transform 120ms ease-in;
+}
+.page-enter-from {
+  opacity: 0;
+  transform: translateY(10px) scale(0.995);
+}
+.page-leave-to {
+  opacity: 0;
+  transform: translateY(-4px);
+}
+
+/* ---- 2. 卡片入场：顺次浮现（前 6 个错开 40ms） ---- */
+@keyframes cardRise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.page-card,
+.metric-card {
+  animation: cardRise var(--dur-3) var(--ease-out-expo) both;
+}
+.metric-cards > .metric-card:nth-child(1) { animation-delay: 0ms; }
+.metric-cards > .metric-card:nth-child(2) { animation-delay: 45ms; }
+.metric-cards > .metric-card:nth-child(3) { animation-delay: 90ms; }
+.metric-cards > .metric-card:nth-child(4) { animation-delay: 135ms; }
+.metric-cards > .metric-card:nth-child(5) { animation-delay: 180ms; }
+.metric-cards > .metric-card:nth-child(6) { animation-delay: 225ms; }
+.metric-cards > .metric-card:nth-child(n + 7) { animation-delay: 260ms; }
+
+/* ---- 3. 表格行：前 12 行轻微错开（再多就直接出现，避免长表卡顿） ---- */
+@keyframes rowIn {
+  from {
+    opacity: 0;
+    transform: translateX(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.el-table__body tr.el-table__row {
+  animation: rowIn var(--dur-2) var(--ease-out-expo) both;
+}
+.el-table__body tr.el-table__row:nth-child(1) { animation-delay: 20ms; }
+.el-table__body tr.el-table__row:nth-child(2) { animation-delay: 35ms; }
+.el-table__body tr.el-table__row:nth-child(3) { animation-delay: 50ms; }
+.el-table__body tr.el-table__row:nth-child(4) { animation-delay: 65ms; }
+.el-table__body tr.el-table__row:nth-child(5) { animation-delay: 80ms; }
+.el-table__body tr.el-table__row:nth-child(6) { animation-delay: 95ms; }
+.el-table__body tr.el-table__row:nth-child(7) { animation-delay: 110ms; }
+.el-table__body tr.el-table__row:nth-child(8) { animation-delay: 125ms; }
+.el-table__body tr.el-table__row:nth-child(9) { animation-delay: 140ms; }
+.el-table__body tr.el-table__row:nth-child(10) { animation-delay: 155ms; }
+.el-table__body tr.el-table__row:nth-child(11) { animation-delay: 170ms; }
+.el-table__body tr.el-table__row:nth-child(12) { animation-delay: 185ms; }
+
+/* ---- 4. 侧栏：菜单项 hover 微移 + 选中项左侧潮线滑入 ---- */
+.el-menu-item {
+  position: relative;
+  transition: color var(--dur-1) ease, background-color var(--dur-1) ease,
+    transform var(--dur-1) var(--ease-out-expo);
+}
+.el-menu-item::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 2px;
+  height: 0;
+  border-radius: 2px;
+  background: linear-gradient(180deg, var(--accent), var(--brand-2));
+  transform: translateY(-50%);
+  transition: height var(--dur-2) var(--ease-spring);
+}
+.el-menu-item:hover {
+  transform: translateX(2px);
+}
+.el-menu-item.is-active::before {
+  height: 62%;
+}
+.el-sub-menu__title {
+  transition: color var(--dur-1) ease, background-color var(--dur-1) ease;
+}
+/* 子菜单展开：轻微下滑淡入 */
+.el-menu--inline {
+  animation: submenuIn var(--dur-2) var(--ease-out-expo) both;
+}
+@keyframes submenuIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* ---- 5. 数字滚动（由 motion.js 驱动，这里只定字体特性） ---- */
+.metric-card .value,
+.metric-card .v {
+  font-variant-numeric: tabular-nums;
+  will-change: contents;
+}
+
+/* ---- 6. 骨架/加载：细扫光，替代转圈 ---- */
+@keyframes shimmer {
+  from {
+    background-position: -240px 0;
+  }
+  to {
+    background-position: 240px 0;
+  }
+}
+.sum-loading,
+.ai-summary .sum-loading {
+  background: linear-gradient(
+    90deg,
+    var(--line-soft) 0%,
+    var(--panel) 40%,
+    var(--line-soft) 80%
+  );
+  background-size: 240px 100%;
+  animation: shimmer 1.6s linear infinite;
+  border-radius: var(--radius-sm);
+  color: var(--ink-3);
+}
+
+/* ---- 7. 主题切换：全局颜色过渡（避免闪白） ---- */
+html.theme-switching,
+html.theme-switching * {
+  transition: background-color 0.32s ease, color 0.28s ease, border-color 0.32s ease,
+    fill 0.32s ease !important;
+}
+
+/* ---- 8. 尊重系统偏好 ---- */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-delay: 0ms !important;
+    transition-duration: 0.001ms !important;
+  }
+  .metric-card:hover,
+  .el-menu-item:hover {
+    transform: none;
+  }
+}

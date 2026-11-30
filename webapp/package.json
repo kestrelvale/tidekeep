@@ -1,0 +1,29 @@
+{
+  "name": "deep-live-frontend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "深业直播营销运营平台 —— 前端（Vue3 + Element Plus）",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@element-plus/icons-vue": "^2.3.1",
+    "axios": "^1.7.2",
+    "echarts": "^5.5.0",
+    "element-plus": "^2.7.5",
+    "pinia": "^2.1.7",
+    "vue": "^3.4.27",
+    "vue-router": "^4.3.2"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^5.0.4",
+    "@vue/test-utils": "^2.4.6",
+    "jsdom": "^24.1.0",
+    "vite": "^5.2.11",
+    "vitest": "^1.6.0"
+  }
+}
