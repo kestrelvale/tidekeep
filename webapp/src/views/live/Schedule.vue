@@ -131,7 +131,7 @@
           <el-select v-model="form.anchor_id" style="width: 100%"><el-option v-for="a in anchors" :key="a.anchor_id" :label="a.anchor_name" :value="a.anchor_id" /></el-select>
         </el-form-item>
         <el-form-item label="主题" prop="topic"><el-input v-model="form.topic" placeholder="选填，留空自动按「排班 日期 时间 主播」命名" /></el-form-item>
-        <el-form-item label="开播地点"><el-input v-model="form.venue" placeholder="如：深业上宸瑞府美学生活展厅" /></el-form-item>
+        <el-form-item label="开播地点"><el-input v-model="form.venue" placeholder="如：拾潮演示项目美学生活展厅" /></el-form-item>
         <el-form-item label="备注"><el-input v-model="form.remark" type="textarea" :rows="2" /></el-form-item>
       </el-form>
       <template #footer>
@@ -500,7 +500,7 @@ async function exportPoster() {
     let canvas;
     if (viewMode.value === 'week') {
       canvas = generateWeekPoster({
-        title: '深业上宸瑞府 · 直播排班表',
+        title: '拾潮演示项目 · 直播排班表',
         periodRange: periodLabel.value,
         weekDays: weekDays.value,
         daySlots: daySlots.value,
@@ -508,7 +508,7 @@ async function exportPoster() {
       posterFileName.value = `排班表_周度_${weekDate.value || '当周'}.png`;
     } else if (viewMode.value === 'month') {
       canvas = generateMonthPoster({
-        title: '深业上宸瑞府 · 月度直播排班表',
+        title: '拾潮演示项目 · 月度直播排班表',
         monthLabel: periodLabel.value,
         monthDays: monthDays.value,
         daySlots: daySlots.value,
@@ -518,7 +518,7 @@ async function exportPoster() {
       // 时间段视图：保持周度版式，一行一周（周一起），多周上下堆叠
       if (!rangeWeeks.value.length) throw new Error('请先选择时间段');
       canvas = generateWeekPoster({
-        title: '深业上宸瑞府 · 直播排班表',
+        title: '拾潮演示项目 · 直播排班表',
         periodPrefix: '时间段',
         periodRange: periodLabel.value,
         weekRows: rangeWeeks.value,

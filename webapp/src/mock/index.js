@@ -139,9 +139,31 @@ const ROUTES = {
     total: LEADS.length, today: 42, converted: 18,
     byStatus: ['NEW', 'ASSIGNED', 'FOLLOWING', 'CONVERTED', 'INVALID'].map((s) => ({ status: s, count: LEADS.filter((l) => l.lead_status === s).length })),
   }),
-  'GET /leads/board': () => ({
-    columns: ['NEW', 'ASSIGNED', 'FOLLOWING', 'CONVERTED', 'INVALID'].map((s) => ({ status: s, items: LEADS.filter((l) => l.lead_status === s).slice(0, 4) })),
-  }),
+  // 线索看板：趋势 / 平台 / 漏斗 / 榜单，形状对齐 views/leads/Board.vue 的读取口径
+  'GET /leads/board': () => {
+    const daily = Array.from({ length: 14 }).map((_, i) => ({
+      label: ymd(day(i - 13)),
+      lead: 60 + ((i * 7) % 45),
+      spend: 8200 + ((i * 1300) % 6400),
+    }));
+    return {
+      trend: {
+        daily,
+        totals: { lead: daily.reduce((a, x) => a + x.lead, 0), spend: daily.reduce((a, x) => a + x.spend, 0) },
+      },
+      platform: PLATFORMS.map((p, i) => ({ platform: p, lead_count: 168 - i * 40 })),
+      funnel: { new: 468, assigned: 402, following: 286, converted: 132, invalid: 36 },
+      anchor_top: ANCHORS.map((a) => ({ name: a.name, lead_count: a.session_count * 4 })),
+      sales_top: [
+        { name: '顾问 A', lead_count: 96 }, { name: '顾问 B', lead_count: 74 },
+        { name: '顾问 C', lead_count: 58 }, { name: '顾问 D', lead_count: 41 },
+      ],
+      source: [{ source: 'LIVE_ROOM', lead_count: 212 }, { source: 'COMMENT', lead_count: 96 }, { source: 'DM', lead_count: 74 }, { source: 'MANUAL', lead_count: 38 }],
+      cpl: 46.2,
+      roi: 3.8,
+      ai: { bullet: ['近 14 天线索量在周末上扬，投放节奏与场次错开了半天', '抖音单客成本最低，视频号转化率最高', '建议把下周预算的 30% 挪到视频号'] },
+    };
+  },
   'GET /leads/trend': () => ({
     days: Array.from({ length: 7 }).map((_, i) => ymd(day(i - 6))),
     leads: [38, 52, 47, 63, 58, 71, 42],

@@ -125,7 +125,7 @@ function measureSlotCard(ctx, s, cardW) {
  * @param {string} [options.periodPrefix] 周期前缀，默认「周度」
  * @returns {HTMLCanvasElement}
  */
-export function generateWeekPoster({ title = '深业上宸瑞府 · 直播排班表', periodRange = '', weekDays = [], daySlots = {}, weekRows = null, periodPrefix = '周度' }) {
+export function generateWeekPoster({ title = '拾潮演示项目 · 直播排班表', periodRange = '', weekDays = [], daySlots = {}, weekRows = null, periodPrefix = '周度' }) {
   const scale = 2; // 2x Retina 高清
   const width = 1460;
   const paddingX = 26;
@@ -354,7 +354,7 @@ export function generateWeekPoster({ title = '深业上宸瑞府 · 直播排班
  * @param {Object} options.daySlots { [date]: [slot1, slot2...] }
  * @returns {HTMLCanvasElement}
  */
-export function generateMonthPoster({ title = '深业上宸瑞府 · 月度直播排班表', monthLabel = '', monthDays = [], daySlots = {} }) {
+export function generateMonthPoster({ title = '拾潮演示项目 · 月度直播排班表', monthLabel = '', monthDays = [], daySlots = {} }) {
   const scale = 2; // 2x Retina
   const width = 1460;
   const paddingX = 26;

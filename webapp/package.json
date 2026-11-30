@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "深业直播营销运营平台 —— 前端（Vue3 + Element Plus）",
+  "description": "拾潮 · Tidekeep 自媒体工作台 —— 运营台前端（Vue3 + Element Plus）",
   "scripts": {
     "dev": "vite",
     "build": "vite build",

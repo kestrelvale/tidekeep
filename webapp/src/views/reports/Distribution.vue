@@ -176,7 +176,7 @@
           <el-input v-model="editor.form.style_config.placeholder" style="width: 120px" />
         </el-form-item>
         <el-form-item label="落款">
-          <el-input v-model="editor.form.style_config.footer" placeholder="如：—— 深业直播运营团队 ——" style="max-width: 560px" />
+          <el-input v-model="editor.form.style_config.footer" placeholder="如：—— 拾潮运营团队 ——" style="max-width: 560px" />
         </el-form-item>
         <el-form-item label="分隔线">
           <el-switch v-model="editor.form.style_config.divider" />
@@ -215,7 +215,7 @@ import { fmtDateTime } from '../../utils/datetime';
 
 const EVENT_CN = { LEAD_NEW: '线索新增', REPORT_SEND: '报告分发' };
 const TRIGGER_CN = { AUTO: '自动', MANUAL: '手动', TEST: '测试' };
-const DEFAULT_STYLE = { title: '', opening: '', decor: 'BRACKET', placeholder: '--', footer: '—— 深业直播运营团队 ——', divider: true };
+const DEFAULT_STYLE = { title: '', opening: '', decor: 'BRACKET', placeholder: '--', footer: '—— 拾潮运营团队 ——', divider: true };
 const eventCn = (t) => EVENT_CN[t] || t || '--';
 const triggerCn = (t) => TRIGGER_CN[t] || t || '--';
 const stType = (s) => DISTRIB_STATUS_TYPE[s] || 'info';

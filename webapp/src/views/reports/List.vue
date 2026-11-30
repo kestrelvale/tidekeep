@@ -501,7 +501,7 @@ function downloadReviewText() {
   const blob = new Blob(['\ufeff' + t], { type: 'text/plain;charset=utf-8' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `【复盘】深业上宸瑞府新媒体周度报告--${(rev.value.periodEnd || '').slice(5, 7)}${activeVer.value === 'leader' ? '（内）' : '（策划）'}.txt`;
+  a.download = `【复盘】拾潮演示项目新媒体周度报告--${(rev.value.periodEnd || '').slice(5, 7)}${activeVer.value === 'leader' ? '（内）' : '（策划）'}.txt`;
   document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(a.href);
 }
 async function saveReview() {
@@ -518,7 +518,7 @@ async function saveReview() {
     period_start: res.period.start, period_end: res.period.end,
     content_json: { ...res.content, report_text: version === 'leader' ? res.leaderText : res.clientText }, metric_snapshot_json: res.summary,
     initial_note: '',
-    title: `【复盘】深业上宸瑞府新媒体周度报告--${res.period.end.slice(5).replace('-', '')}${titleSuffix}`,
+    title: `【复盘】拾潮演示项目新媒体周度报告--${res.period.end.slice(5).replace('-', '')}${titleSuffix}`,
   };
   try {
     const d = await createReport(payload);

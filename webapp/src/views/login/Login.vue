@@ -15,8 +15,8 @@
     <div class="card">
       <div class="head">
         <img src="../../assets/brand-logo.png" alt="logo" class="logo" />
-        <h2>深业直播营销运营平台</h2>
-        <p>DeepLive 运营一体化 · 线索 / 直播 / 数据分析</p>
+        <h2>拾潮 · Tidekeep</h2>
+        <p>自媒体运营中台 · 线索 / 直播 / 数据分析</p>
       </div>
       <el-form :model="form" @submit.prevent="onLogin" size="large">
         <el-form-item>
@@ -41,7 +41,7 @@
       </div>
     </div>
 
-    <div class="foot">© 2026 深业 · DeepLive 直播营销运营平台</div>
+    <div class="foot">© 2026 拾潮 · Tidekeep</div>
   </div>
 </template>
 
